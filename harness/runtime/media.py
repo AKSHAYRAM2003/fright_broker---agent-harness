@@ -7,6 +7,7 @@ from datetime import timedelta
 from typing import Optional
 
 from ..channels.base import DownloadError
+from ..memory import stops
 from ..model.base import Media, ModelError
 from ..model.gateway import AUDIO_FORMATS
 from ..policy import approvals
@@ -32,6 +33,8 @@ def read_waiting(h) -> None:
     due = s.rows("SELECT m.message_id FROM media m JOIN loads l ON l.id=m.load_id WHERE m.status='waiting' AND l.held IS NULL AND (m.retry_at IS NULL OR m.retry_at<=?) "
                  "ORDER BY m.rowid", s.now())
     for row in due:
+        if stops.ai_stopped(s, h.limits):
+            return
         item = s.media(row["message_id"])
         load = s.load(item["load_id"])
         if load["tokens_used"] >= h.budget(load):
@@ -40,6 +43,8 @@ def read_waiting(h) -> None:
         try:
             _read(h, item)
         except ModelError as e:
+            with s.tx():
+                s.model_used(item["load_id"], item["kind"], *e.wasted)
             _failed(h, item, f"the AI reader is not available. {e}")
         except DownloadError as e:
             _failed(h, item, str(e))
@@ -59,6 +64,8 @@ def _read(h, item: dict):
         return _finish(h, item, [], f"no AI model is set up for {NAMES[item['kind']]}s", tell_broker=True)
     readings = list(item["readings"])
     while len(readings) < READINGS:
+        if stops.ai_stopped(s, h.limits):
+            return
         r = h.model.read(media, len(readings))
         readings.append(r.text.strip())
         with s.tx():  # saved one by one, so a crash or outage never pays for the same reading twice

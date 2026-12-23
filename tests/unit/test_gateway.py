@@ -76,8 +76,9 @@ def test_failures_become_model_errors(server, change):
 def test_cut_off_reply_is_not_used(server):
     server["reply"] = json.loads(json.dumps(OK))
     server["reply"]["choices"][0]["finish_reason"] = "length"
-    with pytest.raises(ModelError):
+    with pytest.raises(ModelError) as e:
         model(server).complete([{"role": "user", "content": "hi"}], [])
+    assert [u.tokens for u in e.value.wasted] == [7]  # it was still paid for
 
 
 def test_cost_and_cached_tokens_are_kept(server):
@@ -101,5 +102,6 @@ def test_media_is_sent_in_the_gateway_format(server, media, part):
 def test_empty_reading_is_an_error(server):
     server["reply"] = json.loads(json.dumps(OK))
     server["reply"]["choices"][0] = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": ""}}
-    with pytest.raises(ModelError):
+    with pytest.raises(ModelError) as e:
         model(server).read(Media("image", "image/png", b"abc"))
+    assert [u.tokens for u in e.value.wasted] == [7]

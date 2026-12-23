@@ -8,6 +8,7 @@ from typing import Optional
 from ..channels.base import ChannelError, MaybeSent
 from ..domain.schemas import LoadStatus
 from ..domain.stages import OPEN, SOURCING, move
+from ..memory import stops
 from ..memory.store import normalize_phone
 from ..model.base import Media, ModelError
 from ..policy import approvals
@@ -121,9 +122,17 @@ class Harness:
             move(self.store, load_id, LoadStatus.CANCELLED)
             approvals.close_all(self.store, load_id, "the load was cancelled")
             self.store.stop_waiting(load_id)
+            self.store.db.execute("UPDATE messages SET status='cancelled' WHERE load_id=? AND direction='out' AND status='queued'", (load_id,))
             self.store.update("loads", "id", load_id, held="Cancelled by the broker.")
             self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND status='open'", (load_id,))
             self.store.event(load_id, "load_cancelled", note=note)
+
+    def pause_all(self):
+        """The stop switch. Nothing is sent and no AI runs for this broker until someone resumes; everything else is still saved."""
+        stops.pause(self.store)
+
+    def resume_all(self):
+        stops.resume(self.store, self.limits)
 
     def pending_approvals(self) -> list[dict]:
         return self.store.rows("SELECT * FROM approvals WHERE status='pending' ORDER BY rowid")
@@ -190,6 +199,8 @@ class Harness:
         return bool(transcript) and (transcript[-1]["role"] != "assistant" or bool(transcript[-1].get("tool_calls")))
 
     def _next_load(self) -> Optional[str]:
+        if stops.ai_stopped(self.store, self.limits):
+            return None
         now = self.store.now()
         for load in self.store.rows("SELECT * FROM loads WHERE held IS NULL AND (retry_at IS NULL OR retry_at<=?) ORDER BY rowid", now):
             due = self.store.row("SELECT 1 FROM wakeups WHERE load_id=? AND status='pending' AND due_at<=?", load["id"], now)
@@ -220,10 +231,14 @@ class Harness:
             load = self.store.load(load_id)
             if load["tokens_used"] >= self.budget(load):
                 return self.hold(load_id, "This load used up its AI budget.")
+            if stops.ai_stopped(self.store, self.limits):
+                return
             messages = [{"role": "system", "content": PROMPT}, *fit(self.store.transcript(load_id), self.limits.context_tokens)]
             try:
                 reply = self.model.complete(messages, self.registry.schemas())
             except ModelError as e:
+                with self.store.tx():
+                    self.store.model_used(load_id, "agent", *e.wasted)
                 return self._model_failed(load, str(e))
             with self.store.tx():
                 self.store.append_transcript(load_id, reply.message)
@@ -262,7 +277,7 @@ class Harness:
                due.astimezone(timezone.utc).isoformat(timespec="seconds"))
 
     def _finish_tool_calls(self, load_id: str) -> bool:
-        """Runs tool calls that have no result yet. False when the model has ended its turn.
+        """Runs tool calls that have no result yet. False when the model has ended its turn, or sending is paused; then they run after resuming.
 
         Each effect is saved in the same transaction as its result, so a crash can neither repeat nor lose one.
         """
@@ -279,6 +294,8 @@ class Harness:
             for c in message["tool_calls"]:
                 if c["id"] in answered:
                     continue
+                if stops.paused(self.store):
+                    return False
                 name, args = c["function"]["name"], c["function"]["arguments"]
                 # An outside tool changes nothing here, so it runs first: a slow one must not lock the database.
                 answer = self.registry.call(self.store, load_id, name, args) if self.registry.is_outside(name) else None
@@ -321,8 +338,12 @@ class Harness:
             return
         s = self.store
         for m in s.rows("SELECT * FROM messages WHERE direction='out' AND status='queued' AND send_after<=? ORDER BY seq", s.now()):
-            # Saved first: a crash from here on is never re-sent. A message cancelled a moment ago is left alone.
-            if not s.db.execute("UPDATE messages SET status='sending' WHERE id=? AND status='queued'", (m["id"],)).rowcount:
+            now = self.clock()
+            if m["kind"] != "approved" and (due := self.limits.send_time(now)) > now:  # held back until night fell
+                s.update("messages", "id", m["id"], send_after=due.astimezone(timezone.utc).isoformat(timespec="seconds"))
+                continue
+            # Saved first: a crash from here on is never re-sent. A message cancelled or paused a moment ago is left alone.
+            if not s.db.execute(f"UPDATE messages SET status='sending' WHERE id=? AND status='queued' AND {stops.NOT_PAUSED}", (m["id"],)).rowcount:
                 continue
             try:
                 self._check_window(m["contact_id"])

@@ -3,7 +3,11 @@ from typing import Optional, Protocol
 
 
 class ModelError(Exception):
-    """The model could not give a usable reply. The load waits; nothing is guessed."""
+    """The model could not give a usable reply. The load waits; nothing is guessed. `wasted` is what unusable answers cost."""
+
+    def __init__(self, *args, wasted: "list[Usage] | tuple" = ()):
+        super().__init__(*args)
+        self.wasted = list(wasted)
 
 
 @dataclass
@@ -14,6 +18,7 @@ class Usage:
     cached: int = 0
     seconds: float = 0
     failed: list[str] = field(default_factory=list, kw_only=True)  # models tried first that did not answer
+    wasted: "list[Usage]" = field(default_factory=list, kw_only=True)  # answers that were paid for but could not be used
 
 
 @dataclass

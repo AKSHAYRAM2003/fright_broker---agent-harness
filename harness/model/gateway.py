@@ -5,7 +5,7 @@ from pathlib import Path
 
 import openai
 
-from .base import Media, ModelError, Reading, Reply
+from .base import Media, ModelError, Reading, Reply, Usage
 from .providers import Provider
 
 MAX_REPLY_TOKENS = 8000
@@ -48,7 +48,7 @@ class GatewayModel:
         choice, usage = self._ask([{"role": "system", "content": READ[media.kind]}, {"role": "user", "content": [part]}])
         text = (choice.message.content or "").strip()
         if not text:
-            raise ModelError("The model gave an empty reading.")
+            raise ModelError("The model gave an empty reading.", wasted=[Usage(**usage)])
         return Reading(text, **usage)
 
     def _ask(self, messages: list[dict], **options):
@@ -62,8 +62,9 @@ class GatewayModel:
         if not getattr(r, "choices", None):
             raise ModelError("The model gateway returned no answer.")
         choice = r.choices[0]
-        if choice.finish_reason not in ("stop", "tool_calls"):
-            raise ModelError(f"The model's answer was not complete ({choice.finish_reason}).")
         u, details = r.usage, getattr(r.usage, "prompt_tokens_details", None)
-        return choice, {"tokens": u.total_tokens if u else sum(len(str(m)) for m in messages) // 3, "model": self.name, "cost": getattr(u, "cost", None),
-                        "cached": getattr(details, "cached_tokens", None) or 0, "seconds": time.monotonic() - started}
+        usage = {"tokens": u.total_tokens if u else sum(len(str(m)) for m in messages) // 3, "model": self.name, "cost": getattr(u, "cost", None),
+                 "cached": getattr(details, "cached_tokens", None) or 0, "seconds": time.monotonic() - started}
+        if choice.finish_reason not in ("stop", "tool_calls"):
+            raise ModelError(f"The model's answer was not complete ({choice.finish_reason}).", wasted=[Usage(**usage)])
+        return choice, usage

@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .channels.simulated import SimulatedWhatsApp
+from .memory import stops
 from .memory.directory import add_transporter, seed_transporters
 from .memory.store import Store
 from .model.base import Media
@@ -26,7 +27,8 @@ HELP = """Type as anyone:
   shipper: @note.ogg       TR_01: @slip.jpg <caption>      sends a voice note or photo
   reject AP1 <reason>      tell L1 <instruction for the agent>
   note <lasting rule>      forget N1     notes
-  status                   resume L1     quit"""
+  status                   resume L1     quit
+  pause                    resume-all    stops all sending and the AI, then carries on"""
 FILES = {".ogg": ("voice", "audio/ogg"), ".mp3": ("voice", "audio/mpeg"), ".m4a": ("voice", "audio/mp4"), ".wav": ("voice", "audio/wav"),
          ".jpg": ("image", "image/jpeg"), ".jpeg": ("image", "image/jpeg"), ".png": ("image", "image/png"), ".webp": ("image", "image/webp")}
 
@@ -113,8 +115,16 @@ def command(h: Harness, line: str, help_text: str, simulate: bool = False):
     verb, _, rest = line.partition(" ")
     try:
         if verb == "status":
+            if stop := stops.paused(h.store):
+                print(f"  PAUSED by {stop['by']} at {stop['at']}. Type resume-all to carry on.")
             for l in h.store.rows("SELECT * FROM loads"):
                 print(f"  {l['id']} {l['status']} {l['origin']} → {l['destination']} tokens {l['tokens_used']:,} cost ${h.usage(l['id'])['cost']:.4f} {l['held'] or ''}")
+        elif verb == "pause":
+            h.pause_all()
+            print("  PAUSED. Nothing is sent and the AI does not run. New messages are still saved. Type resume-all to carry on.")
+        elif verb == "resume-all":
+            h.resume_all()
+            print("  Running again. Messages that were waiting now go out.")
         elif verb == "note" and rest:
             print(f"  Saved as {h.add_note(rest)}.")
         elif verb == "forget":
