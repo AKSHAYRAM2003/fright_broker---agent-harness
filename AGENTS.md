@@ -8,6 +8,8 @@
 - The model acts only through `harness/tools/`. Every tool goes through `ToolRegistry.call`.
 - New tools are denied until listed in `harness/policy/permissions.py`. Anything that commits money or promises a price is `ASK`.
 - Never expose `Harness.decide` to the model.
+- Only the worker (`harness/api/worker.py`) runs the agent or sends. API requests save, then wake it.
+- Choose the broker's data from the signed-in session, never from the request.
 - Enforce a rule in code. A sentence in `harness/prompts/agent.md` is only a hint.
 - Save an effect and its result in one `store.tx()`.
 - Never send phone numbers to the model.

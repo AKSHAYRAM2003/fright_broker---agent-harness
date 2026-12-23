@@ -79,7 +79,7 @@ class Transporter(BaseModel):
     contact_name: str
     phone_number: str
     preferred_lanes: List[str] = Field(default_factory=list)  # e.g. ["BLR-BHW", "BLR-HYD"]
-    reliability_score: float = Field(default=5.0, ge=1.0, le=5.0)
+    reliability_score: float = Field(default=5.0, ge=0.0, le=5.0)  # 0 = not rated yet
     is_verified: bool = True
 
 

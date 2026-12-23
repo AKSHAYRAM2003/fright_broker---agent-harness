@@ -44,6 +44,7 @@ class Tool:
     args: type[Args]
     run: Callable  # AUTO: (ctx, args) -> dict. ASK: (ctx, args) -> Proposal
     execute: Optional[Callable] = None  # ASK only: (ctx, card) -> None, after the broker approves
+    outside: bool = False  # answered by another program: only looks things up, and may be slow
 
 
 class ToolRegistry:
@@ -54,6 +55,9 @@ class ToolRegistry:
     def schemas(self) -> list[dict]:
         return [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.args.model_json_schema()}}
                 for t in self.tools.values() if permission_for(t.name) != Permission.DENY]
+
+    def is_outside(self, name: str) -> bool:
+        return name in self.tools and self.tools[name].outside
 
     def call(self, store, load_id: str, name: str, raw_args: str) -> dict:
         permission = permission_for(name)

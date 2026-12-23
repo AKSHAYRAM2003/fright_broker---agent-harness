@@ -12,6 +12,8 @@ _LAKH = r"(?:lakhs?|lacs?|l|लाख|ಲಕ್ಷ)"
 _SCALED = [(re.compile(rf"{_START}(\d+(?:\.\d+)?)\s*{unit}(?!\w)", re.I), scale)
            for unit, scale in ((_THOUSAND, 1_000), (_LAKH, 100_000))]
 _PLAIN = re.compile(rf"{_START}(\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,6}})(?!\d)(?!\.\d)(?!\s*(?:kgs?|kms?)\b)", re.I)
+_LAKH_AND_THOUSAND = re.compile(rf"{_START}(\d+)\s*{_LAKH}\s+(?:(\d{{1,2}}(?:\.\d+)?)\s*{_THOUSAND}(?!\w)|(\d{{1,2}},?\d{{3}})(?![\d,]))", re.I)
+_RANGE = re.compile(rf"{_START}\d[\d,.]*\s*{_THOUSAND}?\s*(?:-|–|\bto\b|\bse\b|से)\s*(?:\d[\d,.]*\s*{_THOUSAND}(?!\w)|\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,6}}(?!\d))", re.I)
 _PER_TONNE = re.compile(r"(?:\bper|/|\bprati|प्रति|ಪ್ರತಿ)\s*(?:mt\b|ton|टन|ಟನ್)|\bpmt\b|\bton\s*k[ae]\s*(?:hisa+b|rate)", re.I)
 
 
@@ -23,7 +25,14 @@ def money_amounts(text: str) -> set[float]:
     """Every rupee amount written in digits. Prices spelled in words are not recognised."""
     t = _DATE.sub(" ", _PLATE.sub(" ", redact_phones(text)))
     t = re.sub(r"(?:₹|\brs\.?|\binr)\s*(?=\d)", " ₹ ", t, flags=re.I)
-    found = {round(float(m) * scale, 2) for rx, scale in _SCALED for m in rx.findall(t)}
+    t = _RANGE.sub(" ", t)  # "45-46k" is not an offer
+    found = set()
+
+    def together(m):
+        found.add(int(m[1]) * 100_000 + round(float(m[2]) * 1000 if m[2] else float(m[3].replace(",", "")), 2))
+        return " "
+    t = _LAKH_AND_THOUSAND.sub(together, t)  # "1 lakh 46 thousand" is one amount, not two
+    found |= {round(float(m) * scale, 2) for rx, scale in _SCALED for m in rx.findall(t)}
     found |= {float(m.replace(",", "")) for m in _PLAIN.findall(t)}
     return {n for n in found if n >= 1000}
 

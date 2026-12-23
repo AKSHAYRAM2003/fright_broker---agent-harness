@@ -1,0 +1,28 @@
+"""What a message proves. Typed text proves the numbers in it; a photo or voice note only those that every reading agrees on."""
+import re
+from dataclasses import dataclass
+
+from .numbers import all_numbers, is_per_tonne, money_amounts
+
+_NEAR_UNCLEAR = re.compile(r"[\w.,]*\s*\[unclear\]\s*[\w.,]*")
+
+
+@dataclass(frozen=True)
+class Evidence:
+    money: set[float]
+    numbers: set[float]
+    per_tonne: bool
+    unclear: frozenset = frozenset()  # amounts seen in some readings but not all
+
+
+def typed(text: str) -> Evidence:
+    return Evidence(money_amounts(text), all_numbers(text), is_per_tonne(text))
+
+
+def from_readings(caption: str, readings: list[str]) -> Evidence:
+    own, parts = typed(caption), [typed(_NEAR_UNCLEAR.sub(" ", r)) for r in readings]
+    if not parts:
+        return own
+    money, numbers = set.intersection(*(p.money for p in parts)), set.intersection(*(p.numbers for p in parts))
+    return Evidence(own.money | money, own.numbers | numbers, own.per_tonne or any(p.per_tonne for p in parts),
+                    frozenset(set.union(*(money_amounts(r) for r in readings)) - money))

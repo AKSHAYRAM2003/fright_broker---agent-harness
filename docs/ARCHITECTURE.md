@@ -49,18 +49,21 @@ flowchart TD
 
 | Folder | Job |
 |---|---|
-| `harness/runtime/` | The loop, wake-ups, message routing, sending |
-| `harness/tools/` | The 13 freight tools, and the single gate they all pass through |
+| `harness/runtime/` | The loop, context, photo and voice reading, wake-ups, message routing, sending |
+| `harness/tools/` | The 13 freight tools, outside tools through MCP, and the single gate they all pass through |
+| `harness/mcp_servers/` | Our own MCP server: which trucks can carry a weight |
 | `harness/policy/` | Who may do what, limits, approvals |
 | `harness/sensors/` | Real-number check, leak check, Indian language number reading |
 | `harness/domain/` | Stages, margin, weight limits, rate-request template. No AI |
-| `harness/memory/` | SQLite store, transporter directory |
-| `harness/model/` | Gateway adapter, plus a scripted fake for tests |
-| `harness/channels/` | Where messages go. Only simulated WhatsApp today |
+| `harness/memory/` | SQLite store, transporter directory, route and transporter history |
+| `harness/model/` | Gateway adapter, model routing, a scripted fake for tests, and the practice agent |
+| `harness/channels/` | Where messages go: simulated WhatsApp, or the real one for test numbers |
+| `harness/api/` | Dashboard API, sign-in, and the worker that runs the agent for each broker |
+| `harness/serve.py` | Receives WhatsApp's requests and runs the agent, with approvals in the terminal |
 | `harness/prompts/` | The agent's instructions |
 | `harness/baseline/` | The old rules-only version, kept to compare against. The agent does not use it |
-| `evals/` | Full-load scenarios and language cases |
-| `apps/web/` | Next.js landing page and dashboard. **Still demo data, not connected** |
+| `evals/` | Full-load scenarios, language, price and media cases |
+| `apps/web/` | Next.js landing page, sign-in and the live dashboard |
 
 `domain` must never import from `runtime`, `tools` or `model`.
 
@@ -100,28 +103,40 @@ Choosing "maybe not sent, ask a person" over "maybe sent twice" is deliberate: t
 
 ## 6. Model access
 
-The adapter speaks the OpenAI-compatible chat format that both OpenRouter and Experiential Labs offer. Address, key and model come from `.env`.
+The adapter speaks the OpenAI-compatible chat format that both OpenRouter and Experiential Labs offer. Each provider is one entry in `model/providers.py` and one key in `.env`; they can run side by side and cover each other's outages.
 
 - On OpenRouter, every request asks for providers that support tools and do not collect data.
-- On Experiential Labs, data retention is an account setting. Turn on zero retention before using real messages.
+- On Experiential Labs, data retention is an account setting. Turn on "no training", and zero retention if your plan has it, before using real messages.
 - Cut-off, empty or failed answers are never used. The load waits 5, 10, 20… up to 60 minutes and retries.
-- The model sees names and IDs, not phone numbers.
+- The agent model sees names and IDs, not phone numbers. Photos and recordings go whole to the reader models, so a number inside one is seen by them.
+- Which model answers is decided by plain rules in `model/router.py`, not by another model. See [Specs](SPECS.md), section 12.
 
 **Why our own loop** and not a framework or hosted agent: pausing for approval, resuming after a restart and logging every step are the product, and a hosted service would tie us to one vendor. The cost is that we maintain about 200 lines of loop.
 
 ## 7. Privacy and tenants
 
-- **Built:** one database file per broker, so no query can mix two brokers. The audit log rejects edits and deletes.
-- **Planned with sign-in:** Postgres with row-level security, encrypted contact details, user names on approvals, data deletion on request.
+- **Built:** one database file per broker, chosen from the signed-in person, so no query can mix two brokers. Accounts are in a separate file. Decisions carry a name. The audit log rejects edits and deletes.
+- **Planned with hosting (3A):** Postgres with row-level security, encrypted contact details, data deletion on request.
+
+```mermaid
+flowchart LR
+    B[Browser] -->|/api| N[Next.js] --> A[API: checks who, saves what they did]
+    A --> D[(Broker's database)]
+    A -.->|wakes| W[Worker: runs the agent, sends]
+    D <--> W
+```
+
+Only the worker acts, so a page request can never cause a second send.
 - No broker's data is used to train anything or shown to another broker.
 
 ## 8. Known limits
 
-- **Only tested with a scripted model.** The rules are proven; the AI's judgement is not yet.
+- **Only tested with scripted and practice models.** The rules are proven; the AI's judgement is not yet.
 - **The leak check uses patterns.** An unusual wording could pass. Approval, not this check, is what protects money.
+- **Two readings can agree and both be wrong**, especially with one reader model. The card tells the broker to listen.
 - **"Real number" means the number is in the message**, not that it was understood correctly. The card shows the original text.
-- **Prices in words** ("pachaas hazaar") or short form ("46 final") are not accepted; the agent must ask for digits.
-- **A transporter with two open loads:** a reply cannot be matched, so it goes to the broker. Using WhatsApp's reply reference will fix this.
+- **Prices typed in words** ("pachaas hazaar") or short form ("46 final") are not accepted; the agent must ask for digits.
+- **A transporter with two open loads:** a reply is matched only if they swipe-reply to our message. Otherwise it goes to the broker.
 - **A shipper with an open enquiry:** new messages join that load.
 - **Quotes do not expire with time** yet.
-- **One worker process** per database file.
+- **One worker** per database file, enforced by a lock. This limits the service to one computer.

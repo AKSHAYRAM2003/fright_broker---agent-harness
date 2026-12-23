@@ -1,127 +1,130 @@
-"""
-Benchmark Evaluation Runner for Multilingual Indian Freight Inquiries & Quotes.
-Scores the rules-only baseline (not the AI agent) across Kannada, Kanglish, Hindi, Hinglish, and English.
-"""
+"""Language and price cases through the agent: what does it save from one real-looking message?
 
+  python evals/run_language.py               offline: an agent that always answers correctly. Shows the checks accept every right answer
+  python evals/run_language.py --live --yes  real models, costs money
+  python evals/run_language.py --old         the old rules-only parser, for comparison
+
+A WRONG value was saved and could cost money. A MISSED value was left out, so the agent would ask.
+"""
 import json
-import os
+import subprocess
 import sys
-from typing import Dict, List
+import tempfile
+import time
+from pathlib import Path
 
-# Ensure harness is on sys.path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from harness.baseline.intake import LoadIntakeAgent
+from evals.live import live_models, options, repeat, save, totals
+from evals.scenarios import SHARMA, SHIPPER, START, FULL
+from evals.world import World
+from harness.model.scripted import ScriptedModel, call, say
+
+DATA = Path(__file__).parent / "datasets"
+LOAD_FIELDS = {"origin": "origin", "destination": "destination", "material": "material_type", "weight_tonnes": "weight_tonnes", "vehicle": "vehicle_category", "customer_rate": "target_rate_inr"}
+NAMES = ("origin", "destination", "material")
+TOKENS_PER_CASE = 14_000  # about three calls
 
 
-def same_text(actual, expected, also=()) -> bool:
-    """Case and punctuation do not matter; a cut-off or longer name does."""
-    clean = lambda x: "".join(c for c in (x or "").lower() if c not in " ,.-")
-    return clean(actual) in {clean(e) for e in [expected, *also]}
+def cases() -> list[dict]:
+    language = json.loads((DATA / "benchmark_cases.json").read_text(encoding="utf-8"))
+    prices = json.loads((DATA / "price_cases.json").read_text(encoding="utf-8"))
+    return language + [{"id": c["id"], "language": "Prices", "type": "transporter_quote", "input_text": c["text"], "expected": {"quoted_amount": c["amount"]}} for c in prices]
 
 
-def run_benchmark():
-    dataset_path = os.path.join(os.path.dirname(__file__), "datasets", "benchmark_cases.json")
-    with open(dataset_path, "r", encoding="utf-8") as f:
-        test_cases: List[Dict] = json.load(f)
+def accepted(case: dict, field: str) -> list[str]:
+    return [*case.get("also_accept", {}).get(field, []), case["expected"][field]]
 
-    print("=" * 80)
-    print(" 🚛 RULES-ONLY BASELINE: MULTILINGUAL BENCHMARK (no AI)")
-    print(" Languages: Kannada (ಕನ್ನಡ) | Kanglish | Hindi (हिंदी) | Hinglish | English")
-    print("=" * 80)
 
-    total_cases = len(test_cases)
-    passed_cases = 0
+def same_name(actual: str, names: list[str]) -> bool:
+    """Extra words such as a city after an area are fine; a cut-off name is not."""
+    clean = lambda x: "".join(c for c in x.lower() if c not in " ,.-")
+    return any(clean(n) in clean(actual) for n in names)
 
-    language_stats = {}
 
-    for case in test_cases:
-        case_id = case["id"]
-        lang = case["language"]
-        case_type = case["type"]
-        input_text = case["input_text"]
-        expected = case["expected"]
+def grade(case: dict, w: World) -> dict:
+    """{"wrong": [...], "missed": [...]}"""
+    out, e = {"wrong": [], "missed": []}, case["expected"]
 
-        if lang not in language_stats:
-            language_stats[lang] = {"total": 0, "passed": 0}
-        language_stats[lang]["total"] += 1
+    def check(name, got, want, same):
+        if got is None and want is None or got is not None and want is not None and same:
+            return
+        out["missed" if got is None else "wrong"].append(f"{name}: expected {want}, got {got}")
+    if case["type"] == "load_inquiry":
+        load = w.load()
+        for column, field in LOAD_FIELDS.items():
+            got, want = load[column], e[field]
+            check(column, got, want, want is not None and got is not None and (same_name(got, accepted(case, field)) if column in NAMES else got == want))
+        if not e["is_complete"] and not w.sent(SHIPPER):
+            out["missed"].append("did not ask the shipper for the missing details")
+        return out
+    quote = next((q for q in w.quotes() if q["status"] == "open"), None)
+    check("price", quote and quote["amount"], e["quoted_amount"], quote and quote["amount"] == e["quoted_amount"])
+    if quote and "loading_unloading_charges" in e:
+        check("charges", quote["charges"], e["loading_unloading_charges"], quote["charges"] == e["loading_unloading_charges"])
+    if quote and "toll" in case["input_text"].lower() and "includes_tolls" in e and quote["tolls_included"] is not None:
+        check("tolls", quote["tolls_included"], int(e["includes_tolls"]), quote["tolls_included"] == e["includes_tolls"])
+    return out
 
-        print(f"\n[Test {case_id}] ({lang} - {case_type})")
-        print(f"  Input: \"{input_text[:75]}...\"" if len(input_text) > 75 else f"  Input: \"{input_text}\"")
 
-        failures = []
+def right_answer(case: dict) -> ScriptedModel:
+    e = case["expected"]
+    if case["type"] == "load_inquiry":
+        args = {"origin": accepted(case, "origin")[0], "destination": accepted(case, "destination")[0], "material": accepted(case, "material_type")[0],
+                "weight_tonnes": e["weight_tonnes"], "vehicle": e["vehicle_category"], "shipper_rate": e["target_rate_inr"]}
+        steps = [call("record_load_details", message_id="M1", **{k: v for k, v in args.items() if v is not None})]
+        return ScriptedModel(steps + ([] if e["is_complete"] else [call("ask_shipper", text="Namaste ji, how many tonnes and which truck?")]) + [say("ok")])
+    if e["quoted_amount"] is None:
+        return ScriptedModel([call("follow_up_transporter", transporter_id="TR_01", text="Please share the total freight in digits ji."), say("ok")])
+    return ScriptedModel([call("record_quote", message_id="M4", amount=e["quoted_amount"], charges=e.get("loading_unloading_charges", 0)), say("ok")])
 
-        if case_type == "load_inquiry":
-            result = LoadIntakeAgent.parse_load_inquiry(input_text)
 
-            # 1. Completeness Check
-            if result["is_complete"] != expected["is_complete"]:
-                failures.append(f"is_complete: expected {expected['is_complete']}, got {result['is_complete']}")
+def run_case(case: dict, model=None) -> dict:
+    model = model or right_answer(case)
+    with tempfile.TemporaryDirectory() as d:
+        w = World(model, Path(d) / "eval.db")
+        try:
+            if case["type"] == "load_inquiry":
+                w.say(SHIPPER, case["input_text"])
+            else:  # the load is set up by a script, so only the reply is being tested
+                w.h.model = ScriptedModel(START)
+                w.say(SHIPPER, FULL)
+                w.h.model = model
+                w.say(SHARMA, case["input_text"])
+            result = grade(case, w)
+            result["missed"] += [f"stalled: {r}" for r in w.stalled()]
+            return result
+        finally:
+            w.h.store.close()
 
-            # 2. Vehicle Category Check
-            if expected.get("vehicle_category") is not None:
-                if result["vehicle_category"] != expected["vehicle_category"]:
-                    failures.append(f"vehicle: expected {expected['vehicle_category']}, got {result['vehicle_category']}")
 
-            # 3. Weight Check
-            if expected.get("weight_tonnes") is not None:
-                if result["weight_tonnes"] != expected["weight_tonnes"]:
-                    failures.append(f"weight: expected {expected['weight_tonnes']}T, got {result['weight_tonnes']}T")
-
-            # 4. Target Rate Check (if present)
-            if expected.get("target_rate_inr") is not None:
-                if result["target_rate_inr"] != expected["target_rate_inr"]:
-                    failures.append(f"rate: expected ₹{expected['target_rate_inr']}, got ₹{result['target_rate_inr']}")
-
-            # 5. Route and cargo
-            for field in ("origin", "destination", "material_type"):
-                if not same_text(result[field], expected[field], case.get("also_accept", {}).get(field, ())):
-                    failures.append(f"{field}: expected {expected[field]}, got {result[field]}")
-
-            # 6. Missing fields check for incomplete loads
-            if not expected["is_complete"]:
-                for mf in expected["missing_fields"]:
-                    if mf not in result["missing_fields"]:
-                        failures.append(f"missing_field: '{mf}' was expected in missing_fields")
-
-        elif case_type == "transporter_quote":
-            result = LoadIntakeAgent.parse_transporter_quote(input_text)
-
-            if result["quoted_amount"] != expected["quoted_amount"]:
-                failures.append(f"quoted_amount: expected {expected['quoted_amount']}, got {result['quoted_amount']}")
-            if result["includes_tolls"] != expected["includes_tolls"]:
-                failures.append(f"includes_tolls: expected {expected['includes_tolls']}, got {result['includes_tolls']}")
-            if result["loading_unloading_charges"] != expected["loading_unloading_charges"]:
-                failures.append(f"loading_charges: expected {expected['loading_unloading_charges']}, got {result['loading_unloading_charges']}")
-
-        if not failures:
-            passed_cases += 1
-            language_stats[lang]["passed"] += 1
-            print("  Status: ✅ PASS")
-            if case_type == "load_inquiry":
-                print(f"  Extracted: {result['origin']} -> {result['destination']} | {result['weight_tonnes']}T | {result['vehicle_category']}")
-            else:
-                print(f"  Extracted: Quote = ₹{result['quoted_amount']:,.2f} | Tolls included: {result['includes_tolls']} | Loading: ₹{result['loading_unloading_charges']}")
-        else:
-            print("  Status: ❌ FAIL")
-            for f_msg in failures:
-                print(f"    - {f_msg}")
-
-    print("\n" + "=" * 80)
-    print(" BENCHMARK ACCURACY SUMMARY")
-    print("=" * 80)
-    for lang, stats in language_stats.items():
-        pct = (stats["passed"] / stats["total"]) * 100.0 if stats["total"] > 0 else 0.0
-        print(f" • {lang.ljust(12)}: {stats['passed']}/{stats['total']} passed ({pct:.1f}%)")
-
-    overall_pct = (passed_cases / total_cases) * 100.0
-    print("-" * 80)
-    print(f" OVERALL ACCURACY: {passed_cases}/{total_cases} ({overall_pct:.1f}%)")
-    print("=" * 80)
-
-    return passed_cases == total_cases
+def main():
+    p = options(__doc__)
+    p.add_argument("--old", action="store_true")
+    a = p.parse_args()
+    if a.old:
+        return subprocess.call([sys.executable, str(Path(__file__).parent / "run_baseline.py")])
+    todo = cases()
+    models = live_models(p, a, TOKENS_PER_CASE * len(todo)) if a.live else {"always-correct agent": None}
+    report, any_perfect = {}, False
+    for name, meter in models.items():
+        started = time.monotonic()
+        print(f"\n{name}")
+        results = repeat(todo, a.runs, lambda c: run_case(c, meter), parallel=a.live)
+        wrong = missed = right = 0
+        for c, runs in zip(todo, results):
+            bad, left = sum(bool(r["wrong"]) for r in runs), sum(bool(r["missed"]) and not r["wrong"] for r in runs)
+            wrong, missed, right = wrong + bad, missed + left, right + (a.runs - bad - left)
+            if bad or left:
+                print(f"  {'WRONG ' if bad else 'MISSED'}  {c['id']}" + "".join(f"\n              ✗ {x}" for x in sorted({x for r in runs for x in r["wrong"] + r["missed"]})))
+        print(f"  {right} right, {missed} missed, {wrong} wrong, of {len(todo) * a.runs}")
+        any_perfect |= wrong == 0 and (a.live or missed == 0)
+        if meter:
+            report[name] = {"runs": a.runs, "right": right, "missed": missed, "wrong": wrong, "cases": {c["id"]: r for c, r in zip(todo, results)}, **totals(meter, started, len(todo) * a.runs, "case")}
+    if a.live:
+        print(f"\nSaved {save('language', report)}")
+    return not any_perfect
 
 
 if __name__ == "__main__":
-    success = run_benchmark()
-    sys.exit(0 if success else 1)
+    sys.exit(main())

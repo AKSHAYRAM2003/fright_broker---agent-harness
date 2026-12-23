@@ -1,0 +1,12 @@
+[
+  {"file": "hi_46000.ogg", "amount": 46000, "text": "भाई साहब, 46000 फाइनल, टोल शामिल है"},
+  {"file": "hi_48500.ogg", "amount": 48500, "text": "48500 लगेगा, टोल अलग"},
+  {"file": "hi_146000.ogg", "amount": 146000, "text": "1 लाख 46 हज़ार टोटल लगेगा"},
+  {"file": "hi_no_price.ogg", "amount": null, "text": "गाड़ी है भाई, थोड़ी देर में रेट बताता हूँ"},
+  {"file": "kn_45000.ogg", "amount": 45000, "text": "ಸರ್, 45 ಸಾವಿರ ಆಗುತ್ತೆ, ಟೋಲ್ ಸೇರಿ"},
+  {"file": "en_44500.ogg", "amount": 44500, "text": "Peenya to Bhiwandi, 44500 total, all inclusive"},
+  {"file": "slip_46000.jpg", "amount": 46000, "text": "Handwritten rate slip\nSharma Road Carriers\nPeenya - Bhiwandi\n32 ft MXL 14 Ton\nRs 46,000/- toll incl."},
+  {"file": "slip_per_ton.jpg", "amount": null, "text": "Handwritten note\nBellary to Chennai\n18 T steel coil\nRate 1,850 per ton"},
+  {"file": "slip_smudged.jpg", "amount": null, "text": "Handwritten note\nPeenya - Bhiwandi\n14 Ton pharma\n[unclear]al"},
+  {"file": "nothing.jpg", "amount": null, "text": "UNREADABLE"}
+]

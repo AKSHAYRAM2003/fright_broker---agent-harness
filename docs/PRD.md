@@ -78,12 +78,12 @@ R9 catches known patterns, not every possible wording. See [Architecture, limits
 
 | Phase | What | Done when |
 |---|---|---|
-| **1. Prove the AI** | Run scenarios and language cases on 2–3 models | One model passes all 9 scenarios in 5 runs in a row |
-| **2. Connect the dashboard** | API, sign-in, real cards replacing demo data | A broker can approve, reject, override and message the agent on screen |
+| **1. Prove the AI** | Run scenarios, language and media cases on 2–3 models | One model passes all 17 scenarios in 5 runs in a row and saves no wrong value |
+| **2. Connect the dashboard** ✅ | API, sign-in, real cards replacing demo data | A broker can approve, reject, override and message the agent on screen |
 | **3. Real WhatsApp pilot** | WhatsApp Business API, Postgres, 2–3 friendly brokers | 50 real loads with no wrong price and no duplicate booking |
 | **4. After booking** | Vehicle papers check, driver details, trip milestones, delay alerts | No driver is assigned on expired papers |
 | **5. Delivery and money** | Delivery-proof photo checks, payment reminders | A clean delivery closes within 2 hours |
-| **Later** | Voice notes, negotiating within broker-set limits | Only after pilot data shows it is safe |
+| **Later** | Negotiating within broker-set limits | Only after pilot data shows it is safe |
 
 ## 6. Measures
 

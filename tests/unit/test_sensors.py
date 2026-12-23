@@ -50,3 +50,19 @@ def test_blocks_money_commitments_and_other_party_details(text):
 ])
 def test_allows_ordinary_questions(text):
     assert outbound_problems(text, secret_amounts=[52000], private_names=["Acme Pharma"]) == []
+
+
+@pytest.mark.parametrize("text,expected", [("1 lakh 46 hazaar total", {146000}), ("1 lakh 46,000 total", {146000}), ("1.25 lakh final", {125000}), ("1 lakh", {100000}),
+                                           ("ಒಟ್ಟು 1 ಲಕ್ಷ 20 ಸಾವಿರ", {120000})])
+def test_lakh_and_thousand_together_are_one_amount(text, expected):
+    assert money_amounts(text) == expected
+
+
+@pytest.mark.parametrize("text", ["45-46k lagega", "45k se 46k", "46000 - 48000", "45 to 46 hazaar", "४५-४६ हजार"])
+def test_a_price_range_is_not_a_price(text):
+    assert money_amounts(text) == set()
+
+
+@pytest.mark.parametrize("text", ["10-12 ton, 46k", "46k 6-7 baje loading", "46000/- final"])
+def test_other_ranges_do_not_hide_the_price(text):
+    assert money_amounts(text) == {46000}

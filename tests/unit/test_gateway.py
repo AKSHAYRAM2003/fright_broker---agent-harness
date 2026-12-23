@@ -4,8 +4,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from harness.model.base import ModelError
-from harness.model.gateway import GatewayModel, settings_from_env
+from harness.model.base import Media, ModelError
+from harness.model.gateway import GatewayModel
+from harness.model.providers import PROVIDERS, Provider
 
 OK = {"id": "1", "object": "chat.completion", "created": 1, "model": "m", "usage": {"prompt_tokens": 5, "completion_tokens": 2, "total_tokens": 7},
       "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {"role": "assistant", "content": None, "reasoning_details": [{"type": "x"}],
@@ -35,8 +36,9 @@ def server():
     s.shutdown()
 
 
-def model(server, **kw):
-    return GatewayModel(server["url"], "k", "vendor/model", max_retries=0, **kw)
+def model(server, like="openrouter"):
+    p = PROVIDERS[like]
+    return GatewayModel(Provider(p.name, server["url"], p.key, extra=p.extra, only_standard_fields=p.only_standard_fields), "k", "vendor/model", max_retries=0)
 
 
 def test_reply_keeps_reasoning_for_replay(server):
@@ -45,13 +47,23 @@ def test_reply_keeps_reasoning_for_replay(server):
 
 
 def test_openrouter_requests_private_tool_capable_providers(server):
-    model(server, openrouter=True).complete([{"role": "user", "content": "hi"}], [])
+    model(server).complete([{"role": "user", "content": "hi"}], [])
     assert server["body"]["provider"] == {"require_parameters": True, "data_collection": "deny"}
 
 
-def test_other_gateways_get_no_openrouter_fields(server):
-    model(server).complete([{"role": "user", "content": "hi"}], [])
-    assert "provider" not in server["body"]
+def test_experiential_gets_only_fields_it_accepts(server):
+    m = model(server, "experiential")
+    said = m.complete([{"role": "user", "content": "hi"}], []).message
+    m.complete([{"role": "user", "content": "hi"}, said, {"role": "tool", "tool_call_id": "c1", "content": "{}"}], [])
+    assert "provider" not in server["body"] and server["body"]["model"] == "vendor/model"
+    assert set(server["body"]["messages"][1]) == {"role", "content", "tool_calls"}
+
+
+@pytest.mark.parametrize("status,words", [(401, "key"), (402, "credits"), (403, "not allowed"), (429, "busy")])
+def test_account_problems_are_explained(server, status, words):
+    server["status"] = status
+    with pytest.raises(ModelError, match=words):
+        model(server).complete([{"role": "user", "content": "hi"}], [])
 
 
 @pytest.mark.parametrize("change", [{"status": 503}, {"status": 401}, {"reply": {"error": {"message": "no provider"}}}])
@@ -68,11 +80,26 @@ def test_cut_off_reply_is_not_used(server):
         model(server).complete([{"role": "user", "content": "hi"}], [])
 
 
-def test_settings(monkeypatch):
-    env = {"MODEL_BASE_URL": "https://openrouter.ai/api/v1", "MODEL_API_KEY": "k", "MODEL_NAME": "a/b"}
-    assert settings_from_env(env)["openrouter"] is True
-    assert settings_from_env({**env, "MODEL_BASE_URL": "https://api.experientiallabs.ai/v1"})["openrouter"] is False
-    with pytest.raises(ValueError, match="MODEL_API_KEY"):
-        settings_from_env({**env, "MODEL_API_KEY": ""})
-    with pytest.raises(ValueError, match="https"):
-        settings_from_env({**env, "MODEL_BASE_URL": "http://example.com/v1"})
+def test_cost_and_cached_tokens_are_kept(server):
+    server["reply"] = json.loads(json.dumps(OK))
+    server["reply"]["usage"] |= {"cost": 0.0012, "prompt_tokens_details": {"cached_tokens": 3}}
+    r = model(server).complete([{"role": "user", "content": "hi"}], [])
+    assert (r.cost, r.cached, r.model) == (0.0012, 3, "openrouter:vendor/model") and r.message["_model"] == "openrouter:vendor/model"
+    assert model(server).complete([r.message], []) and "_model" not in server["body"]["messages"][0]
+
+
+@pytest.mark.parametrize("media,part", [
+    (Media("image", "image/png", b"abc"), {"type": "image_url", "image_url": {"url": "data:image/png;base64,YWJj"}}),
+    (Media("voice", "audio/ogg; codecs=opus", b"abc"), {"type": "input_audio", "input_audio": {"data": "YWJj", "format": "ogg"}})])
+def test_media_is_sent_in_the_gateway_format(server, media, part):
+    server["reply"] = json.loads(json.dumps(OK))
+    server["reply"]["choices"][0] = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": "46000"}}
+    assert model(server).read(media).text == "46000"
+    assert part in server["body"]["messages"][1]["content"] and "tools" not in server["body"]
+
+
+def test_empty_reading_is_an_error(server):
+    server["reply"] = json.loads(json.dumps(OK))
+    server["reply"]["choices"][0] = {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": ""}}
+    with pytest.raises(ModelError):
+        model(server).read(Media("image", "image/png", b"abc"))
