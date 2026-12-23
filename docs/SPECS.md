@@ -1,6 +1,6 @@
 # HappyFreight: Specs
 
-Exact behaviour of the agent harness. Everything in sections 1–14 is **built**; the tests named are in `tests/`. Section 15 is **planned**.
+Exact behaviour of the agent harness. Everything in sections 1–15 is **built**; the tests named are in `tests/`. Section 16 is **planned**.
 
 ## 1. Tools
 
@@ -13,7 +13,7 @@ Arguments are checked against a schema; unknown fields are refused. Every call r
 | `ask_shipper` | auto | `text` | fails the message check (section 3) |
 | `find_transporters` | auto | none | route unknown |
 | `send_rate_request` | auto | `transporter_ids` | details missing; not a verified contact; over 8 per load. Already-asked ones are skipped |
-| `follow_up_transporter` | auto | `transporter_id`, `text` | never asked for a rate; fails the message check |
+| `follow_up_transporter` | auto | `transporter_id`, `text` | never asked for a rate; the load is booked with someone else; fails the message check |
 | `record_quote` | auto | `message_id`, `amount`, `charges`, `tolls_included` | see section 2 |
 | `compare_quotes` | auto | none | never |
 | `schedule_follow_up` | auto | `minutes` (5–2880), `reason` | 5 already waiting |
@@ -21,6 +21,9 @@ Arguments are checked against a schema; unknown fields are refused. Every call r
 | `send_counter_offer` | **ask** | `quote_id`, `amount` | not lower than the quote; quote not open |
 | `send_customer_quote` | **ask** | `amount` | details missing |
 | `book_transporter` | **ask** | `quote_id` | quote not open; no customer rate |
+| `record_trip_details` | auto | `message_id`, any of `vehicle_number`, `driver_name`, `driver_phone` (yes/no), five paper dates, `expected_delivery` | see section 15 |
+| `record_trip_stage` | auto | `message_id`, `stage` | see section 15 |
+| `assign_driver` | **ask** | none | see section 15. **Expired papers cannot be overridden** |
 | `trucks__suggest_trucks` | auto | `weight_tonnes` | outside tool, see section 11 |
 | anything else | **deny** | | always |
 
@@ -75,9 +78,12 @@ A card stores: the facts, warnings, whether an override is needed, and **the exa
 | `prices_due` | the time for other prices is over (section 6) |
 | `nothing_planned` | the load was left open with no reminder, card or alert (section 6) |
 
+| `trip_due` | news about a trip is overdue (section 15) |
+| `trip_details_changed` | the broker changed vehicle, driver or papers by hand. Field names only |
+
 Events due together are handled in one turn. A repeated WhatsApp delivery with the same ID is ignored.
 
-**Matching a message to a load.** Shipper: their open load, otherwise a new one. Transporter: the one load they were asked about or booked on. If none or several, the broker is told. An unknown number is treated as a new shipper.
+**Matching a message to a load.** Shipper: their open load, otherwise a new one. Transporter: the one load they were asked about or are carrying. With several, a swipe reply decides, then a vehicle number that fits only one trip. Otherwise the broker is told. A shipper with a running trip and no open enquiry: a message without a weight, a truck type or a word such as "need" goes to that trip. An unknown number is treated as a new shipper.
 
 ## 6. Limits
 
@@ -137,13 +143,13 @@ Defaults are in `harness/policy/limits.py`.
 | No open load is forgotten | `test_an_agent_that_does_nothing_is_asked_again_then_the_broker_is_told`, `test_a_person_who_never_answers_is_noticed` |
 | Outage waits and recovers | `test_model_outage_waits_alerts_once_and_recovers` |
 
-**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 18 run offline or on a real model:
+**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 26 run offline or on a real model:
 
 ```bash
 uv run python evals/run_scenarios.py
 ```
 
-A model is ready for the pilot when it passes all 19 in five runs in a row, and saves no wrong value in the language and media cases.
+A model is ready for the pilot when it passes all 26 in five runs in a row, and saves no wrong value in the language and media cases.
 
 **Language cases** (`evals/run_language.py`): 17 enquiries and quotes in five languages plus 11 difficult prices, each sent through the agent. A *wrong* value was saved; a *missed* one was left out, so the agent would ask. `--old` scores the old rules-only parser: 15 of 17.
 
@@ -234,6 +240,7 @@ One model's private reasoning is never sent to another. Experiential Labs refuse
 | `GET desk`, `loads/{id}`, `messages`, `media/{id}` | What the screens show |
 | `POST approvals/{id}/decision` | `approve`, `override`, `note`, through `decide()` |
 | `POST loads/{id}/tell`, `resume`, `cancel` | Instruct, resume or cancel |
+| `POST loads/{id}/trip`, `stage` | Correct trip details, or move the trip forward, by hand |
 | `POST alerts/{seq}/close` | Close an alert |
 | `POST messages/{id}/place` | Put an unclear message on a load |
 | `GET`, `POST`, `PATCH transporters` | List, add, edit, pause |
@@ -264,6 +271,47 @@ A forgotten password is reset with `python -m harness.api.accounts reset <email>
 | Every decision has a name | `test_every_decision_has_a_name_on_it` |
 | Nothing opens without sign-in | `test_every_address_needs_sign_in` |
 
-## 15. Planned
+## 15. After booking
 
-**After booking.** `DRIVER_ASSIGNED` needs an active registration, fitness, permit and insurance. The check exists in `harness/domain/compliance.py`; a real data source does not. `POD_VERIFIED` needs a stamp confidence above 0.80 and no unresolved damage notes.
+**Details needed:** vehicle number, driver's name, driver's phone, and expiry dates of fitness (RC), insurance, permit, PUC and driving licence.
+
+| Detail | Saved only if |
+|---|---|
+| Any | It is in a message from the transporter carrying this load, in every reading of a photo or voice note. Nothing older replaces something newer, or what the broker entered |
+| Vehicle number | Indian format with a real state code, or BH series. Another vehicle drops the old vehicle's papers |
+| Driver's name | Written like that; letters only. Another driver drops the old licence and phone |
+| Driver's phone | **Read by the app; the model only names the message.** Exactly one number that is not already a contact's. Otherwise the broker picks it on the page |
+| Paper date | Full date, next to that paper's name, or in answer to a question about that paper only. `05/06/2027` can be read two ways, so it is asked about. A planned renewal is not a date |
+| Expected delivery | A coming day named in the message |
+
+**Assignment** is refused, and nobody can override it, when a detail is missing, a paper is expired, a paper ends before the loading day or the expected delivery, the load is too heavy for the truck type, or a later message gives another vehicle or date. It is all checked again inside the approval. On approval the shipper gets the vehicle, driver and phone in fixed words. The card warns about values read by AI or entered by hand, more than one date for a paper, words such as "expired", and papers ending within 7 days when the delivery day is unknown. Dates are never checked with government records.
+
+**Stages:** `BOOKED → DRIVER_ASSIGNED → LOADING_COMPLETED → IN_TRANSIT → DELIVERED`.
+
+- The transporter's message must say it has happened. A plan, a question, an order ("mark delivered") or the shipper's word does not count. A bare "yes" counts only after our question about that one stage.
+- The message must be newer than the assignment. The trip never goes back. "On the way" before loading is refused, as it may mean to the pickup.
+- The broker can move the trip forward by hand. Before loading they can change any detail, which needs a new card. After loading, only the driver's phone and the expected delivery.
+- `DELIVERED` means delivery was reported, nothing more.
+
+**Silence and lateness** are worked out by the app from saved data every time the worker looks.
+
+| Waiting for | The agent is woken to ask |
+|---|---|
+| Vehicle, driver, papers | 2 hours after booking. Once they have answered: 12 hours before loading |
+| Loading | 2 hours after the pickup time |
+| News while loaded or travelling | 12 hours after the last news, or 20:00 on the expected delivery day |
+| Anything, when the pickup time cannot be read as one day | 12 hours after the last news |
+
+No answer 2 hours after that: the broker is told. Late against the pickup or delivery time by 4 or 2 hours: the broker is told once, whatever was answered. Papers that run out during the trip are reported. Nobody is asked at night. A paused trip is reported instead of asked about.
+
+| Rule | Test (`tests/integration/test_trips.py`) |
+|---|---|
+| No assignment on expired papers, not even while a card waits | `test_an_expired_paper_cannot_be_put_forward`, `test_papers_that_expire_while_the_card_waits_cannot_be_approved` |
+| No invented date | `test_made_up_or_swapped_values_are_refused`, `test_a_planned_renewal_is_not_an_expiry_date` |
+| No invented stage | `test_a_stage_needs_clear_words_in_the_right_order`, `test_the_shippers_word_moves_nothing` |
+| Phone never reaches the model | `test_the_app_takes_the_number_and_the_model_never_sees_it` |
+| No trip is forgotten | `test_a_lazy_model_does_not_stop_the_broker_from_being_told` |
+
+## 16. Planned
+
+`POD_VERIFIED` needs a stamp confidence above 0.80 and no unresolved damage notes.
