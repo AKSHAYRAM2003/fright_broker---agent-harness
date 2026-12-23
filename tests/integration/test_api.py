@@ -8,6 +8,7 @@ from harness.api.app import create_app
 from harness.api.worker import AlreadyRunning
 from harness.channels.simulated import SimulatedWhatsApp
 from harness.memory.directory import add_transporter
+from harness.policy.limits import Limits
 from harness.model.practice import PracticeModel
 from tests.conftest import FULL, PATIL, SHARMA, SHIPPER
 
@@ -23,7 +24,7 @@ class Service:
 
     def restart(self):
         self.stop()
-        self.app = create_app(self.path, lambda: self.model(), self.clock, channel=self.channel, practice=True)
+        self.app = create_app(self.path, lambda: self.model(), self.clock, channel=self.channel, practice=True, limits=Limits(price_wait_minutes=0))
         self.runner = TestClient(self.app)
         self.runner.__enter__()
 

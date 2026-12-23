@@ -86,6 +86,8 @@ def _plan(update: dict):
             for t in state["transporters_asked"]:
                 if not t["replied"]:
                     yield call("follow_up_transporter", transporter_id=t["id"], text="Namaste ji, any update on the rate for this load?")
+        elif e["kind"] == "prices_due":
+            yield from _offer_best()
         elif e["kind"] == "broker_decision" and e["decision"] == "rejected":
             if any(q["status"] == "open" for q in state["quotes"]):
                 yield from _offer_best()

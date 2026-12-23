@@ -5,6 +5,7 @@ import pytest
 from harness.channels.simulated import SimulatedWhatsApp
 from harness.memory.directory import seed_transporters
 from harness.memory.store import Store
+from harness.policy.limits import Limits
 from harness.model.scripted import ScriptedModel
 from harness.runtime.harness import Harness
 
@@ -32,12 +33,15 @@ def clock():
 
 @pytest.fixture
 def make(tmp_path, clock):
-    """make(*steps) -> Harness on one database file; call it again to simulate a restart."""
+    """make(*steps) -> Harness on one database file; call it again to simulate a restart.
+
+    Bookings do not wait for other prices here, so each test can stay on its own rule. test_price_wait.py covers the wait."""
     channel = SimulatedWhatsApp()
 
     def _make(*steps, **kw):
         store = Store(tmp_path / "broker.db", clock)
         seed_transporters(store)
+        kw.setdefault("limits", Limits(price_wait_minutes=0))
         return Harness(store, ScriptedModel(steps), kw.pop("channel", channel), clock, **kw)
 
     return _make

@@ -5,7 +5,7 @@
   python -m harness.cli --live      you play everyone; a real model runs the load (uses your key and costs money)
 """
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .channels.simulated import SimulatedWhatsApp
@@ -81,11 +81,12 @@ def demo(reject: bool):
         call("record_load_details", message_id="M3", weight_tonnes=14, vehicle="CONTAINER_32_MXL"), call("find_transporters"),
         call("send_rate_request", transporter_ids=["TR_01", "TR_03"]), call("schedule_follow_up", minutes=30, reason="Chase silent transporters"), say("Waiting for rates."),
         call("follow_up_transporter", transporter_id="TR_03", text="Namaste ji, please share your total rate in full digits."), say("No price in that reply."),
-        call("record_quote", message_id="M8", amount=46000, tolls_included=True), call("compare_quotes"), call("book_transporter", quote_id="Q1"), say("Waiting for the broker."),
+        call("record_quote", message_id="M8", amount=46000, tolls_included=True), say("Patil may still give a price."),
+        call("compare_quotes"), call("book_transporter", quote_id="Q1"), say("Waiting for the broker."),
         call("escalate_to_broker", reason="You rejected Sharma's ₹46,000. Patil has not given a price yet. Shall I keep looking or ask Sharma for less?"), say("Done."),
     ])
-    clock = lambda: datetime(2026, 1, 5, 5, 30, tzinfo=timezone.utc)
-    h, shown = build(model, ":memory:", clock), set()
+    now = datetime(2026, 1, 5, 5, 30, tzinfo=timezone.utc)
+    h, shown = build(model, ":memory:", lambda: now), set()
     print("SCRIPTED DEMO: the agent's choices are pre-written; every check, approval and message is real harness code.")
     for who, phone, text in [("Shipper", SHIPPER, "Pharma load Peenya to Bhiwandi 6 Jan 2 PM, budget 52k"), ("Shipper", SHIPPER, "14 ton, 32ft MXL"),
                              ("Patil", "+919448034567", "ok ji will check and tell"), ("Sharma", "+919845012345", "46k final, tolls included")]:
@@ -93,6 +94,10 @@ def demo(reject: bool):
         load = h.receive(phone, text)
         h.run()
         show(h, shown)
+    now += timedelta(minutes=30)
+    print("\n  30 MINUTES LATER: the time for other prices is over")
+    h.run()
+    show(h, shown)
     card = h.pending_approvals()[0]
     print(f"\n  BROKER: {'rejects' if reject else 'approves'} {card['id']}")
     h.decide(card["id"], approve=not reject, note="Too expensive" if reject else "")

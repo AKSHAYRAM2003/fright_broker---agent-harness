@@ -1,5 +1,5 @@
 """The freight tools. Business rules live here and in domain/, never only in the prompt."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 from pydantic import Field
@@ -10,6 +10,7 @@ from ..domain.schemas import LoadStatus, Quote, VehicleCategory
 from ..domain.sourcing import RFQAgent, VEHICLE_DISPLAY_NAMES, rate_request_text
 from ..domain.stages import BEFORE_SOURCING, OPEN, SOURCING, move
 from ..memory.directory import as_transporter, serves_lane
+from ..policy.limits import IST
 from ..memory.history import route_prices, transporter_record
 from ..sensors.leaks import outbound_problems
 from ..sensors.numbers import money_amounts, redact_phones
@@ -193,6 +194,38 @@ def find_transporters(ctx: Context, a: NoArgs):
     return {"transporters": found[:10], "past_prices_on_this_route": route_prices(ctx.store, load)}
 
 
+def price_wait(ctx: Context) -> tuple[list[str], Optional[datetime]]:
+    """Who may still give a price, and until when a booking waits for them. The broker can end the wait by writing to the agent."""
+    priced = {q["transporter_id"] for q in ctx.store.quotes(ctx.load_id)}
+    asked = {m["contact_id"]: m for m in ctx.store.rows(
+        "SELECT * FROM messages WHERE load_id=? AND direction='out' AND kind='request' AND status NOT IN ('cancelled','failed') ORDER BY seq", ctx.load_id)}
+    silent = [t for t in asked if t not in priced]
+    if not silent:
+        return [], None
+    told = ctx.store.row("SELECT MAX(seq) AS seq FROM events WHERE load_id=? AND kind='broker_message'", ctx.load_id)["seq"] or 0
+    requested = ctx.store.row("SELECT MAX(seq) AS seq FROM events WHERE load_id=? AND kind='message_queued' AND json_extract(data,'$.message_kind')='request'", ctx.load_id)["seq"] or 0
+    until = max(datetime.fromisoformat(asked[t]["send_after"] or asked[t]["created_at"]) for t in silent) + timedelta(minutes=ctx.limits.price_wait_minutes)
+    return (silent, until) if told < requested and ctx.store.clock() < until else ([], None)
+
+
+def plan_price_check(ctx: Context) -> dict:
+    """Once there is a price, the app itself wakes the agent when the wait is over, whatever reminders the agent sets."""
+    ctx.store.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind='prices_due' AND status='pending'", (ctx.load_id,))
+    silent, until = price_wait(ctx)
+    if not silent or not ctx.store.quotes(ctx.load_id, "open"):
+        return {}
+    ctx.store.wake(ctx.load_id, "prices_due", {"reason": "The time for other prices is over. Compare the quotes and ask the broker to approve the best one."},
+                   until.isoformat(timespec="seconds"))
+    return {"may_still_give_a_price": silent, "you_are_woken_to_book_at": f"{until.astimezone(IST):%I:%M %p IST}"}
+
+
+def wait_for_prices(ctx: Context, a: "Book"):
+    silent, until = price_wait(ctx)
+    if silent:
+        raise ToolError(f"{', '.join(silent)} may still give a price. The broker wants the best price, so wait until {until.astimezone(IST):%I:%M %p IST}. "
+                        "You will be woken then; stop now.")
+
+
 class Transporters(Args):
     transporter_ids: list[str] = Field(min_length=1, max_length=8)
 
@@ -217,6 +250,8 @@ def send_rate_request(ctx: Context, a: Transporters):
         if load["status"] == LoadStatus.INQUIRY_INCOMPLETE.value:
             move(ctx.store, ctx.load_id, LoadStatus.INQUIRY_RECEIVED)
         move(ctx.store, ctx.load_id, LoadStatus.RFQ_DISPATCHED)
+    if sent:
+        plan_price_check(ctx)
     return {"sent": sent, "skipped_already_asked": [t for t in a.transporter_ids if t in asked]}
 
 
@@ -259,7 +294,7 @@ def record_quote(ctx: Context, a: QuoteArgs):
     ctx.store.event(ctx.load_id, "quote_recorded", quote_id=quote_id, transporter_id=m["contact_id"], amount=a.amount, message_id=m["id"])
     if ctx.load["status"] == LoadStatus.RFQ_DISPATCHED.value:
         move(ctx.store, ctx.load_id, LoadStatus.QUOTES_RECEIVED)
-    return {"quote_id": quote_id}
+    return {"quote_id": quote_id, **plan_price_check(ctx)}
 
 
 def compare_quotes(ctx: Context, a: NoArgs):
@@ -385,6 +420,9 @@ def propose_booking(ctx: Context, a: Book) -> Proposal:
         if media := ctx.store.media(message_id):
             warnings.append(f"The {who} was read from a {NAMES[media['kind']]} by AI. {'Listen to it' if media['kind'] == 'voice' else 'Look at it'} before approving.")
     warnings += unusual_price(ctx, q["amount"] + q["charges"])
+    best = min(ctx.store.quotes(ctx.load_id, "open"), key=lambda o: o["amount"] + o["charges"])
+    if best["amount"] + best["charges"] < q["amount"] + q["charges"]:
+        warnings.append(f"{ctx.store.contact(best['transporter_id'])['business_name']} gave a cheaper price: {rupees(best['amount'] + best['charges'])}.")
     if q["tolls_included"] is None:
         warnings.append("The transporter did not say whether tolls are included.")
     elif not q["tolls_included"]:
@@ -433,5 +471,5 @@ TOOLS = [
     Tool("escalate_to_broker", "Tell the broker about something you cannot or should not handle.", Reason, escalate_to_broker),
     Tool("send_counter_offer", "Ask the broker to approve a lower price offer to a transporter.", Counter, propose_counter, send_messages),
     Tool("send_customer_quote", "Ask the broker to approve sending the shipper a price.", Price, propose_customer_quote, do_customer_quote),
-    Tool("book_transporter", "Ask the broker to approve booking a quote.", Book, propose_booking, do_booking),
+    Tool("book_transporter", "Ask the broker to approve booking a quote.", Book, propose_booking, do_booking, before=wait_for_prices),
 ]

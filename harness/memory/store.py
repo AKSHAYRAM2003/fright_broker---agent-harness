@@ -175,7 +175,7 @@ class Store:
 
     def stop_waiting(self, load_id: str):
         """Cancels reminders and unsent agent messages once sourcing is over."""
-        self.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind IN ('timer','nothing_planned') AND status='pending'", (load_id,))
+        self.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind IN ('timer','nothing_planned','prices_due') AND status='pending'", (load_id,))
         self.db.execute("UPDATE messages SET status='cancelled' WHERE load_id=? AND direction='out' AND kind!='approved' AND status='queued'", (load_id,))
 
     # --- writes shared by several parts ---------------------------------

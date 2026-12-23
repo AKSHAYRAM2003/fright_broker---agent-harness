@@ -13,7 +13,7 @@ A phase is finished only when its **done when** line is true. Size is relative: 
 | Approvals, limits, crash recovery, audit log | Runs on one computer only |
 | Live dashboard, API, background worker, sign-in ([phase 2](phases/PHASE_2.md)) | Not used with a real model or real WhatsApp |
 | Simulated WhatsApp; real WhatsApp code for test numbers | Not tried with a Meta account; no templates |
-| 322 tests, 18 scenarios, 28 language and price cases, 10 media cases | The workflow that runs them on every push has not run yet |
+| 334 tests, 19 scenarios, 28 language and price cases, 10 media cases | The workflow that runs them on every push has not run yet |
 
 ## Order
 
@@ -41,7 +41,7 @@ Phases 1 and 2 do not depend on each other. Phase 1 needs a working AI key.
 - Turn each failure into a better check, tool message or instruction
 
 **Needs from you:** an OpenRouter or Experiential Labs key in `.env`, and approval of the cost estimate.
-**Done when:** one model passes all 18 scenarios in 5 runs in a row, and no wrong value is saved in the language and media cases.
+**Done when:** one model passes all 19 scenarios in 5 runs in a row, and no wrong value is saved in the language and media cases.
 
 ## Phase 2: Connect the dashboard
 

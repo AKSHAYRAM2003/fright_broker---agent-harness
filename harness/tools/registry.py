@@ -44,6 +44,7 @@ class Tool:
     args: type[Args]
     run: Callable  # AUTO: (ctx, args) -> dict. ASK: (ctx, args) -> Proposal
     execute: Optional[Callable] = None  # ASK only: (ctx, card) -> None, after the broker approves
+    before: Optional[Callable] = None  # ASK only: (ctx, args) -> None. Checked when the card is requested, not while it is open
     outside: bool = False  # answered by another program: only looks things up, and may be slow
 
 
@@ -71,6 +72,8 @@ class ToolRegistry:
     def _call(self, tool: Tool, permission: Permission, store, load_id: str, raw_args: str) -> dict:
         try:
             args = tool.args.model_validate(json.loads(raw_args or "{}"))
+            if tool.before:
+                tool.before(Context(store, load_id, self.limits), args)
             out = tool.run(Context(store, load_id, self.limits), args)
         except json.JSONDecodeError:
             return {"ok": False, "error": "The arguments were not valid JSON."}

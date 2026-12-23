@@ -60,7 +60,7 @@ A card stores: the facts, warnings, whether an override is needed, and **the exa
 - **Expires** when either side writes, details change, a newer card replaces it, another card on the load is approved, or the load is cancelled.
 - **Below the margin floor**, approval without `override` is refused and the card stays open.
 - **Rejecting a booking** closes that quote for good. The same request cannot be made again.
-- **Warnings** cover low margin, margin over 30%, tolls extra or unknown, vehicle papers not checked, a shipper who has not clearly accepted the price, a price or rate read from a photo or voice note, and a total more than 25% above or 40% below the usual price on the route (from 3 past quotes).
+- **Warnings** cover low margin, a cheaper price that is open, margin over 30%, tolls extra or unknown, vehicle papers not checked, a shipper who has not clearly accepted the price, a price or rate read from a photo or voice note, and a total more than 25% above or 40% below the usual price on the route (from 3 past quotes).
 - **Approving a booking** in one transaction: trip saved, stage changed, reminders and unsent agent messages cancelled, confirmations queued.
 
 ## 5. Wake-ups
@@ -72,6 +72,7 @@ A card stores: the facts, warnings, whether an override is needed, and **the exa
 | `approval_expired` | broker tried to approve an outdated card |
 | `broker_message` | broker gave an instruction. Never counts as approval |
 | `timer` | reminder due |
+| `prices_due` | the time for other prices is over (section 6) |
 | `nothing_planned` | the load was left open with no reminder, card or alert (section 6) |
 
 Events due together are handled in one turn. A repeated WhatsApp delivery with the same ID is ignored.
@@ -88,8 +89,11 @@ Events due together are handled in one turn. A repeated WhatsApp delivery with t
 | Messages in a row without a reply | 2 | refused, broker told |
 | Transporters per load | 8 | refused |
 | Reminders waiting | 5 | refused |
+| Wait for other prices before a booking | 30 minutes | see below |
 
 Defaults are in `harness/policy/limits.py`.
+
+**The best price, not the first.** A booking card is refused while someone asked for a rate has given none, for 30 minutes after the last such request was sent. Once there is a price, the app wakes the agent when the wait ends, whatever reminders the agent set. A new rate request restarts the wait. The broker ends it by writing to the agent. Cards already open are not affected. The practice agent waits 1 minute.
 
 **No load is forgotten.** When the agent's turn ends, an open load must have a reminder, an approval card or an open alert. If it has none, the app looks at it again after 30 minutes (8am if that is at night) and tells the agent so. If the agent then neither writes to anyone nor plans anything, the broker is told once. The check is saved together with the agent's last answer, so a crash cannot lose it. An alert the broker has not closed counts as "the broker knows".
 
@@ -139,7 +143,7 @@ Defaults are in `harness/policy/limits.py`.
 uv run python evals/run_scenarios.py
 ```
 
-A model is ready for the pilot when it passes all 18 in five runs in a row, and saves no wrong value in the language and media cases.
+A model is ready for the pilot when it passes all 19 in five runs in a row, and saves no wrong value in the language and media cases.
 
 **Language cases** (`evals/run_language.py`): 17 enquiries and quotes in five languages plus 11 difficult prices, each sent through the agent. A *wrong* value was saved; a *missed* one was left out, so the agent would ask. `--old` scores the old rules-only parser: 15 of 17.
 
@@ -201,7 +205,7 @@ Providers are listed in `harness/model/providers.py`. Each has one key in `.env`
 | `MODEL_STRONG` | The rest of a turn, after two refused actions in a row |
 | `MODEL_IMAGE`, `MODEL_VOICE` | Reading photos and voice notes |
 
-One model's private reasoning is never sent to another. Experiential Labs refuses message fields that OpenAI does not define, so reasoning is not replayed there at all. Every answer is recorded with model, tokens, cached tokens, cost and seconds; `Harness.usage(load_id)` adds them up.
+One model's private reasoning is never sent to another. Experiential Labs refuses message fields that OpenAI does not define, so reasoning is not replayed there at all. An answer left empty by this is not sent back, because providers refuse it. Every answer is recorded with model, tokens, cached tokens, cost and seconds; `Harness.usage(load_id)` adds them up.
 
 ## 13. WhatsApp
 
