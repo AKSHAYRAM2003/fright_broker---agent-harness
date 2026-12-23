@@ -70,7 +70,7 @@ def test_the_check_survives_a_restart(make, clock):
     assert forgotten(h)
 
 
-def test_no_check_on_a_cancelled_or_booked_load(make, clock):
+def test_no_check_on_a_cancelled_load_and_a_booked_one_is_watched_as_a_trip(make, clock):
     h = make(say("ok"))
     arrive(h)
     h.cancel_load("L1")
@@ -90,7 +90,9 @@ def test_no_check_on_a_cancelled_or_booked_load(make, clock):
     h.decide(h.pending_approvals()[0]["id"], approve=True, override=True)
     calls = h.model.calls
     later(h, clock, days=1)
-    assert h.store.row("SELECT * FROM trips") and h.model.calls == calls and not h.alerts()
+    # The app asked once about the missing vehicle details (test_trips.py covers what follows).
+    assert h.store.row("SELECT * FROM trips") and h.model.calls == calls + 1 and not checks(h)
+    assert "trip_due" in h.model.seen[-1][-1]["content"]
 
 
 def test_the_check_waits_until_morning(make, clock):

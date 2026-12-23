@@ -38,7 +38,7 @@ def show(h: Harness, shown: set):
         shown.add(card["id"])
         f = card["facts"]
         print(f"\n  ┌ NEEDS YOUR APPROVAL · {card['id']} · {card['tool']}")
-        for key in ("transporter", "quoted_in", "quoted", "amount", "charges", "customer_rate", "margin", "margin_pct", "advance"):
+        for key in ("transporter", "quoted_in", "quoted", "amount", "charges", "customer_rate", "margin", "margin_pct", "advance", "vehicle_number", "driver_name", "driver_phone", "papers"):
             if f.get(key) not in (None, 0):
                 print(f"  │ {key.replace('_', ' ')}: {f[key]}")
         for m in f["messages"]:

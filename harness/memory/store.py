@@ -13,6 +13,7 @@ from typing import Callable, Optional
 
 from ..domain.stages import SOURCING
 from ..sensors.evidence import Evidence, from_readings, typed
+from .trips import TRIP_SCHEMA
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -64,7 +65,7 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.execute("PRAGMA journal_mode = WAL")  # people can read while the agent writes
-        self.db.executescript(SCHEMA)
+        self.db.executescript(SCHEMA + TRIP_SCHEMA)
         for table, columns in ADDED.items():
             have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for name, kind in columns.items():

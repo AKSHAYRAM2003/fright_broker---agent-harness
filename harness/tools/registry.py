@@ -93,5 +93,13 @@ class ToolRegistry:
         except ToolError:
             return None
 
+    def why_not(self, store, load_id: str, name: str, args: dict) -> str:
+        """Why an action on a card is no longer possible, or nothing if only its facts changed."""
+        try:
+            self.tools[name].run(Context(store, load_id, self.limits), self.tools[name].args.model_validate(args))
+            return ""
+        except ToolError as e:
+            return f" {e}"
+
     def execute_approved(self, store, card: dict):
         self.tools[card["tool"]].execute(Context(store, card["load_id"], self.limits), card)
