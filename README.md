@@ -37,6 +37,7 @@ uv run python evals/run_language.py     # old rules-only parser; 2 known failure
 
 ## Read
 
+- [User flow](docs/USER_FLOW.md)
 - [Product requirements](docs/PRD.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Specs](docs/SPECS.md)
