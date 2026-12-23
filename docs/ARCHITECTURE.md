@@ -1,0 +1,127 @@
+# HappyFreight: Architecture
+
+## 1. What a harness is
+
+**Agent = Model + Harness.** The model decides what to do next. The harness is everything else: the tools it may use, what it is told, the rules it cannot break, what is remembered, and how we know it works.
+
+A wrapper sends a prompt and shows the answer. A harness gives the model a job, lets it act, checks every action and feeds mistakes back.
+
+| Principle | Here |
+|---|---|
+| **Guide before, check after** | Instructions and typed tools steer the model; sensors check each action and return the reason if it fails |
+| **Prefer code to AI for checks** | Margin, stages, limits and price checks are ordinary code: same answer every time |
+| **Give risky actions their own tool** | `book_transporter` can be stopped and shown to a person; a general "do anything" tool could not |
+| **Keep state outside the model** | The database is the truth, so any step can be interrupted and resumed |
+| **Use people where judgement matters** | The broker sees money decisions, not every message |
+| **Every failure improves the harness** | A mistake becomes a new check and a new eval scenario |
+| **Keep it small** | One agent, one loop. Add agents only when evals show one is not enough |
+
+Sources: [Harness engineering (martinfowler.com)](https://www.martinfowler.com/articles/harness-engineering.html), [Effective harnesses for long-running agents (Anthropic)](https://anthropic.com/engineering/effective-harnesses-for-long-running-agents), [Harness design patterns (Claude)](https://claude.com/resources/articles/harnessing-claudes-intelligence).
+
+## 2. The loop
+
+```mermaid
+flowchart TD
+    A[Message · broker decision · reminder] --> B[(Wake-up saved)]
+    B --> C[Context: instructions + history + current load state]
+    C --> D{Model}
+    D -->|ends its turn| Z[Sleep until next wake-up]
+    D -->|calls a tool| E{Permission}
+    E -->|not listed| X[Denied, reason returned]
+    E -->|auto| F[Checks: arguments, stage, real numbers, leaks, limits]
+    E -->|ask| F
+    F -->|fails| X
+    F -->|auto, passes| G[Effect + result saved together]
+    F -->|ask, passes| H[Approval card saved]
+    X --> C
+    G --> C
+    H --> C
+    H -.-> I{{Broker}}
+    I -->|approves| J[Facts checked again, then done once]
+    I -->|rejects| B
+```
+
+- **One agent per load.** Text the model writes outside a tool call is a private note. It has no way to act except tools.
+- **Asking for approval does not block.** The model is told "waiting". On approval, the harness carries out the saved action itself; the model is not asked to repeat it, so it cannot change it.
+- **The approval function is not a tool.** Only the app can call it.
+
+## 3. Parts
+
+| Folder | Job |
+|---|---|
+| `harness/runtime/` | The loop, wake-ups, message routing, sending |
+| `harness/tools/` | The 13 freight tools, and the single gate they all pass through |
+| `harness/policy/` | Who may do what, limits, approvals |
+| `harness/sensors/` | Real-number check, leak check, Indian language number reading |
+| `harness/domain/` | Stages, margin, weight limits, rate-request template. No AI |
+| `harness/memory/` | SQLite store, transporter directory |
+| `harness/model/` | Gateway adapter, plus a scripted fake for tests |
+| `harness/channels/` | Where messages go. Only simulated WhatsApp today |
+| `harness/prompts/` | The agent's instructions |
+| `harness/baseline/` | The old rules-only version, kept to compare against. The agent does not use it |
+| `evals/` | Full-load scenarios and language cases |
+| `apps/web/` | Next.js landing page and dashboard. **Still demo data, not connected** |
+
+`domain` must never import from `runtime`, `tools` or `model`.
+
+## 4. Load stages
+
+```mermaid
+stateDiagram-v2
+    [*] --> INQUIRY_RECEIVED
+    INQUIRY_RECEIVED --> INQUIRY_INCOMPLETE: details missing
+    INQUIRY_INCOMPLETE --> INQUIRY_RECEIVED: details complete
+    INQUIRY_RECEIVED --> RFQ_DISPATCHED: rates requested
+    RFQ_DISPATCHED --> QUOTES_RECEIVED: real price recorded
+    QUOTES_RECEIVED --> PENDING_BROKER_APPROVAL: booking card created
+    PENDING_BROKER_APPROVAL --> RFQ_DISPATCHED: rejected or expired
+    PENDING_BROKER_APPROVAL --> BOOKED: broker approves
+    BOOKED --> DRIVER_ASSIGNED: papers valid (planned)
+    DRIVER_ASSIGNED --> LOADING_COMPLETED: planned
+    LOADING_COMPLETED --> IN_TRANSIT: planned
+    IN_TRANSIT --> DELIVERED: planned
+    DELIVERED --> POD_VERIFIED: planned
+    POD_VERIFIED --> CLOSED: planned
+```
+
+The allowed moves are in code for every stage. The agent only works up to `BOOKED`. Any stage before `IN_TRANSIT` can be cancelled.
+
+## 5. Surviving a crash
+
+| Moment | What happens |
+|---|---|
+| After the model replies | Reply is saved first; unfinished tool calls run after restart |
+| During a tool | Effect and result are one transaction: both or neither |
+| While sending | Marked "sending" first. After a crash it is **not** re-sent; the broker is asked to check |
+| Approval waiting | It is a saved row; a restart changes nothing |
+| Double approval | One trip per load and one per approval, enforced by the database |
+
+Choosing "maybe not sent, ask a person" over "maybe sent twice" is deliberate: two booking messages can mean two trucks.
+
+## 6. Model access
+
+The adapter speaks the OpenAI-compatible chat format that both OpenRouter and Experiential Labs offer. Address, key and model come from `.env`.
+
+- On OpenRouter, every request asks for providers that support tools and do not collect data.
+- On Experiential Labs, data retention is an account setting. Turn on zero retention before using real messages.
+- Cut-off, empty or failed answers are never used. The load waits 5, 10, 20… up to 60 minutes and retries.
+- The model sees names and IDs, not phone numbers.
+
+**Why our own loop** and not a framework or hosted agent: pausing for approval, resuming after a restart and logging every step are the product, and a hosted service would tie us to one vendor. The cost is that we maintain about 200 lines of loop.
+
+## 7. Privacy and tenants
+
+- **Built:** one database file per broker, so no query can mix two brokers. The audit log rejects edits and deletes.
+- **Planned with sign-in:** Postgres with row-level security, encrypted contact details, user names on approvals, data deletion on request.
+- No broker's data is used to train anything or shown to another broker.
+
+## 8. Known limits
+
+- **Only tested with a scripted model.** The rules are proven; the AI's judgement is not yet.
+- **The leak check uses patterns.** An unusual wording could pass. Approval, not this check, is what protects money.
+- **"Real number" means the number is in the message**, not that it was understood correctly. The card shows the original text.
+- **Prices in words** ("pachaas hazaar") or short form ("46 final") are not accepted; the agent must ask for digits.
+- **A transporter with two open loads:** a reply cannot be matched, so it goes to the broker. Using WhatsApp's reply reference will fix this.
+- **A shipper with an open enquiry:** new messages join that load.
+- **Quotes do not expire with time** yet.
+- **One worker process** per database file.

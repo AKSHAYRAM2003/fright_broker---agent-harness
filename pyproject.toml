@@ -1,0 +1,17 @@
+[project]
+name = "freight-harness"
+version = "0.2.0"
+description = "Agent harness for Indian freight brokers"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.7", "openai>=1.60"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-p no:cacheprovider"
+
+[tool.uv]
+package = false
