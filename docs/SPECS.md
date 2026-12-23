@@ -90,12 +90,25 @@ Events due together are handled in one turn. A repeated WhatsApp delivery with t
 | Transporters per load | 8 | refused |
 | Reminders waiting | 5 | refused |
 | Wait for other prices before a booking | 30 minutes | see below |
+| AI use per broker per day (midnight to midnight, Indian time), all loads and readers together | 2,000,000 tokens or $5 | no AI until the next day; loads wait, broker told once |
 
 Defaults are in `harness/policy/limits.py`.
 
 **The best price, not the first.** A booking card is refused while someone asked for a rate has given none, for 30 minutes after the last such request was sent. Once there is a price, the app wakes the agent when the wait ends, whatever reminders the agent set. A new rate request restarts the wait. The broker ends it by writing to the agent. Cards already open are not affected. The practice agent waits 1 minute.
 
 **No load is forgotten.** When the agent's turn ends, an open load must have a reminder, an approval card or an open alert. If it has none, the app looks at it again after 30 minutes (8am if that is at night) and tells the agent so. If the agent then neither writes to anyone nor plans anything, the broker is told once. The check is saved together with the agent's last answer, so a crash cannot lose it. An alert the broker has not closed counts as "the broker knows".
+
+**The daily limit** is checked before every call to a model, so at most one call goes over it. Tokens count too because free models report no cost. Answers that were paid for but thrown away are counted; a call that gives no answer at all reports no use and cannot be. Approvals and saving messages still work.
+
+**The stop switch.** The owner or a dispatcher can pause everything for their business: `pause` and `resume-all` in the terminal, a button in the dashboard.
+
+| While paused | After resuming |
+|---|---|
+| Nothing is sent, not even approved messages. The check is part of the database statement that claims a message | Each kept message goes out once. Those written by the agent keep to night hours; approved ones go at once |
+| No AI runs, for loads, photos or voice notes. An answer already on its way is saved but not acted on | The agent carries on from there |
+| New messages are saved | They are read |
+
+It survives a restart. Who paused and resumed, and when, is in the audit log. A message already handed to WhatsApp cannot be called back.
 
 ## 7. Failures
 
@@ -111,6 +124,8 @@ Defaults are in `harness/policy/limits.py`.
 | Message definitely not delivered | Marked failed, broker told |
 | App stopped while sending | Marked unknown, not re-sent, broker told |
 | Bug inside the app | That load is held and the broker told; others continue |
+| Deleting a person fails midway | Nothing is changed, the audit log is locked again, broker told |
+| Restore interrupted | The app refuses to start until the restore is run again |
 
 ## 8. Acceptance tests
 
@@ -136,8 +151,15 @@ Defaults are in `harness/policy/limits.py`.
 | Unsure send is not repeated | `test_uncertain_send_is_not_repeated_and_is_settled_by_the_delivery_report` |
 | No open load is forgotten | `test_an_agent_that_does_nothing_is_asked_again_then_the_broker_is_told`, `test_a_person_who_never_answers_is_noticed` |
 | Outage waits and recovers | `test_model_outage_waits_alerts_once_and_recovers` |
+| Paused means nothing goes out, then once | `test_nothing_is_sent_while_paused_and_everything_goes_once_after`, `test_pausing_while_the_model_is_thinking_does_nothing_it_decided` |
+| Daily limit stops all AI until tomorrow | `test_work_stops_at_the_limit_and_carries_on_the_next_day`, `test_readers_stop_at_the_limit_and_the_note_is_read_the_next_day` |
+| A backup really restores | `test_round_trip_while_the_app_is_running` |
+| No restore over running data | `test_restore_is_refused_while_the_app_runs` |
+| A deleted person is gone, also from the file | `test_nothing_that_identifies_the_person_is_left_but_the_figures_are`, `test_it_is_gone_from_the_files_too` |
+| The audit log is locked again after a deletion | `test_the_audit_log_is_locked_again_even_after_an_error`, `test_another_connection_never_finds_the_log_open` |
+| No business joins without an invite | `test_no_business_can_join_without_a_code`, `test_two_people_using_one_code_at_once_make_one_business` |
 
-**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 18 run offline or on a real model:
+**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 19 run offline or on a real model:
 
 ```bash
 uv run python evals/run_scenarios.py
@@ -239,11 +261,14 @@ One model's private reasoning is never sent to another. Experiential Labs refuse
 | `GET`, `POST`, `PATCH transporters` | List, add, edit, pause |
 | `GET`, `POST`, `DELETE notes` | Broker's lasting notes |
 | `POST simulate` | Pretend a shipper or transporter wrote |
+| `GET safety`; `POST pause`, `resume` | Stop switch, today's AI use and limit, who paused or deleted |
+| `GET people`; `DELETE people/{id}` | Everyone the broker has data about; delete one. Owner only |
 
 | Rule | Value |
 |---|---|
 | Sign-in | Needed for everything except `health`, `signup`, `login`, `logout` |
-| Roles | Owner and dispatcher both run and approve loads. Only the owner adds or removes people |
+| New business | Needs an invite code, except in practice mode. `python -m harness.invite` makes one: works once, for 7 days (`--days` 1 to 30), stored as a hash |
+| Roles | Owner and dispatcher both run, approve and pause. Only the owner adds or removes people, or deletes a person's data |
 | Data | Each broker's own file, chosen from the session |
 | Names | Every decision and logged action by a person carries their name |
 | Password | At least 10 characters; 5 wrong tries, then 15 minutes' wait |
@@ -264,6 +289,33 @@ A forgotten password is reset with `python -m harness.api.accounts reset <email>
 | Every decision has a name | `test_every_decision_has_a_name_on_it` |
 | Nothing opens without sign-in | `test_every_address_needs_sign_in` |
 
-## 15. Planned
+## 15. Deleting a person's data
+
+Only the owner can ask, in the dashboard or with `delete-person <id or number> yes` in the terminal. It is not a tool, so the agent cannot. The request is saved and the worker carries it out between two steps of the agent, so an answer in progress cannot bring the person back.
+
+| | |
+|---|---|
+| Refused | They are part of an open load, or their booked trip is not delivered yet. Checked again when it is carried out; if something started meanwhile, nothing is deleted and the broker is told |
+| Removed | Name, number, their messages both ways, photos, voice notes, the agent's own history of their loads, and what cards, alerts and the audit log say about them. Their name and number are also taken out of other people's messages and the broker's notes |
+| Kept | Prices, places and dates of their loads, under an id such as `TR_1`, and the record of who deleted them and when |
+| Writes again later | A new person, with no link to the old one |
+
+The audit log is otherwise append-only. The deletion takes the lock off, changes the entries and puts it back in one transaction, so nobody else ever sees it open and an error undoes everything. Removed text is also overwritten in the database file. A new table fails `test_every_table_has_been_thought_about` until someone decides how deletion treats it.
+
+**Backups made earlier still hold the person** until newer ones replace them. A restore from one names who must be deleted again. Data already with WhatsApp or an AI provider is theirs to delete.
+
+## 16. Backups
+
+| Command | Does |
+|---|---|
+| `python -m harness.backup create` | Copies accounts and every broker's data, also while the app runs |
+| `list`, `check [name]` | Shows them; reads them back and looks for damage |
+| `restore <name>` | Goes back. Refused while the app runs or if the backup is damaged. Today's data is saved as a backup first |
+
+Add `--data data/practice` or `--data data` (the WhatsApp test). The newest 14 are kept (`--keep`), in a `backups` folder only this user can open; `--to` picks another. After a restore everyone signs in again and unused invites no longer work. Businesses that joined after the backup are gone from the app, but are in the copy saved first.
+
+**Nothing runs this by itself yet**, and copies on the same disk do not help if the disk fails.
+
+## 17. Planned
 
 **After booking.** `DRIVER_ASSIGNED` needs an active registration, fitness, permit and insurance. The check exists in `harness/domain/compliance.py`; a real data source does not. `POD_VERIFIED` needs a stamp confidence above 0.80 and no unresolved damage notes.

@@ -55,10 +55,11 @@ flowchart TD
 | `harness/policy/` | Who may do what, limits, approvals |
 | `harness/sensors/` | Real-number check, leak check, Indian language number reading |
 | `harness/domain/` | Stages, margin, weight limits, rate-request template. No AI |
-| `harness/memory/` | SQLite store, transporter directory, route and transporter history |
+| `harness/memory/` | SQLite store, transporter directory, route and transporter history, the stop switch and daily limit, deleting a person |
 | `harness/model/` | Gateway adapter, model routing, a scripted fake for tests, and the practice agent |
 | `harness/channels/` | Where messages go: simulated WhatsApp, or the real one for test numbers |
 | `harness/api/` | Dashboard API, sign-in, and the worker that runs the agent for each broker |
+| `harness/backup.py`, `invite.py` | Commands for whoever runs the service: copy and restore data, let a business sign up |
 | `harness/serve.py` | Receives WhatsApp's requests and runs the agent, with approvals in the terminal |
 | `harness/prompts/` | The agent's instructions |
 | `harness/baseline/` | The old rules-only version, kept to compare against. The agent does not use it |
@@ -97,6 +98,8 @@ The allowed moves are in code for every stage. The agent only works up to `BOOKE
 | During a tool | Effect and result are one transaction: both or neither |
 | While sending | Marked "sending" first. After a crash it is **not** re-sent; the broker is asked to check |
 | Approval waiting | It is a saved row; a restart changes nothing |
+| Paused | Read from the database in the same step that claims a message, so a restart or a second program cannot get round it |
+| Deleting a person | All of it or nothing, including unlocking and locking the audit log |
 | Double approval | One trip per load and one per approval, enforced by the database |
 
 Choosing "maybe not sent, ask a person" over "maybe sent twice" is deliberate: two booking messages can mean two trucks.
@@ -115,8 +118,8 @@ The adapter speaks the OpenAI-compatible chat format that both OpenRouter and Ex
 
 ## 7. Privacy and tenants
 
-- **Built:** one database file per broker, chosen from the signed-in person, so no query can mix two brokers. Accounts are in a separate file. Decisions carry a name. The audit log rejects edits and deletes.
-- **Planned with hosting (3A):** Postgres with row-level security, encrypted contact details, data deletion on request.
+- **Built:** one database file per broker, chosen from the signed-in person, so no query can mix two brokers. Accounts are in a separate file. Decisions carry a name. The audit log rejects edits and deletes, with one exception: deleting a person at their request (`harness/memory/erase.py`), which only the owner can start.
+- **Planned with hosting (3A):** Postgres with row-level security, encrypted contact details, automatic backups on another machine.
 
 ```mermaid
 flowchart LR
@@ -139,4 +142,8 @@ Only the worker acts, so a page request can never cause a second send.
 - **A transporter with two open loads:** a reply is matched only if they swipe-reply to our message. Otherwise it goes to the broker.
 - **A shipper with an open enquiry:** new messages join that load.
 - **Quotes do not expire with time** yet.
+- **Deleting a person finds names and numbers by pattern.** A nickname, a misspelt name or a description of them in somebody else's message can stay. Everything they wrote themselves goes.
+- **Older backups still hold deleted people** until they are replaced, and backups run only when someone runs the command.
+- **The daily limit can be passed by one call**, and calls that never answer are not counted.
+- **Approved messages held by a pause go out as soon as it ends**, also at night: a person decided both.
 - **One worker** per database file, enforced by a lock. This limits the service to one computer.
