@@ -19,6 +19,11 @@ def typed(text: str) -> Evidence:
     return Evidence(money_amounts(text), all_numbers(text), is_per_tonne(text))
 
 
+def versions(caption: str, readings: list[str]) -> list[str]:
+    """What was said, once per reading, without the words beside an [unclear] mark. The typed caption is part of each."""
+    return ["\n".join(t for t in (_NEAR_UNCLEAR.sub(" ", r), caption) if t) for r in readings] or [caption]
+
+
 def from_readings(caption: str, readings: list[str]) -> Evidence:
     own, parts = typed(caption), [typed(_NEAR_UNCLEAR.sub(" ", r)) for r in readings]
     if not parts:
