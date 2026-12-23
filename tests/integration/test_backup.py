@@ -12,6 +12,8 @@ import pytest
 from harness import backup
 from harness.api.accounts import Accounts
 from harness.api.app import create_app
+from harness.memory import erase
+from harness.memory.directory import seed_transporters
 from harness.memory.lock import AlreadyRunning, only_one
 from harness.memory.store import Store
 from harness.settings import ROOT
@@ -278,3 +280,14 @@ def test_the_whatsapp_program_does_not_start_twice_on_one_file(tmp_path):
     with only_one(tmp_path / "w.db"):
         r = subprocess.run([sys.executable, "-m", "harness.serve", "--port", "0", "--db", str(tmp_path / "w.db")], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
     assert r.returncode == 2 and "already running" in r.stderr and not (tmp_path / "w.db").exists()
+
+
+def test_a_restore_says_who_has_to_be_deleted_again(tmp_path, clock, capsys):
+    s = Store(tmp_path / "whatsapp.db", clock)
+    seed_transporters(s)
+    made = backup.create(tmp_path)
+    erase.request(s, "TR_01")
+    erase.process(s)
+    s.close()
+    backup.main(["restore", made.name, "--data", str(tmp_path)])
+    assert "TR_01 in whatsapp.db" in capsys.readouterr().out

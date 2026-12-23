@@ -13,7 +13,7 @@ from typing import Callable, Optional
 
 from ..domain.stages import SOURCING
 from ..sensors.evidence import Evidence, from_readings, typed
-from . import stops
+from . import erase, stops
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS model_calls(seq INTEGER PRIMARY KEY, load_id TEXT NOT
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 """
-ADDED = {"approvals": {"decided_by": "TEXT"}, "media": {"remote_id": "TEXT"}}  # columns that files made by an older version may lack
+ADDED = {"approvals": {"decided_by": "TEXT"}, "media": {"remote_id": "TEXT"}, "contacts": {"deleted_at": "TEXT"}}  # columns that files made by an older version may lack
 JSON_COLUMNS = {"lanes", "args", "facts", "warnings", "terms", "data", "readings"}
 
 
@@ -59,13 +59,15 @@ def normalize_phone(phone: str) -> str:
 class Store:
     def __init__(self, path, clock: Callable[[], datetime], actor: Optional[dict] = None):
         """`actor` is the signed-in person making changes; their name goes on every audit entry."""
+        self.path = Path(path)
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), isolation_level=None, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
+        self.db.execute("PRAGMA secure_delete = ON")  # what is deleted or replaced is overwritten in the file, not just forgotten
         self.db.execute("PRAGMA journal_mode = WAL")  # people can read while the agent writes
-        self.db.executescript(SCHEMA + stops.SCHEMA)
+        self.db.executescript(SCHEMA + stops.SCHEMA + erase.SCHEMA)
         for table, columns in ADDED.items():
             have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for name, kind in columns.items():

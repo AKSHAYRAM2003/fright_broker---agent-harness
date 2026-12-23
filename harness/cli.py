@@ -13,7 +13,7 @@ from .channels.simulated import SimulatedWhatsApp
 from .memory import stops
 from .memory.directory import add_transporter, seed_transporters
 from .memory.lock import AlreadyRunning, only_one
-from .memory.store import Store
+from .memory.store import Store, normalize_phone
 from .model.base import Media
 from .model.router import router_from_env
 from .model.scripted import ScriptedModel, call, say
@@ -30,7 +30,8 @@ HELP = """Type as anyone:
   reject AP1 <reason>      tell L1 <instruction for the agent>
   note <lasting rule>      forget N1     notes
   status                   resume L1     quit
-  pause                    resume-all    stops all sending and the AI, then carries on"""
+  pause                    resume-all    stops all sending and the AI, then carries on
+  delete-person SH_1       removes someone's data for good, when they ask for it"""
 FILES = {".ogg": ("voice", "audio/ogg"), ".mp3": ("voice", "audio/mpeg"), ".m4a": ("voice", "audio/mp4"), ".wav": ("voice", "audio/wav"),
          ".jpg": ("image", "image/jpeg"), ".jpeg": ("image", "image/jpeg"), ".png": ("image", "image/png"), ".webp": ("image", "image/webp")}
 
@@ -127,6 +128,18 @@ def command(h: Harness, line: str, help_text: str, simulate: bool = False):
         elif verb == "resume-all":
             h.resume_all()
             print("  Running again. Messages that were waiting now go out.")
+        elif verb == "delete-person" and rest:
+            who, sure = rest.removesuffix(" yes").strip(), rest.endswith(" yes")
+            contact = h.store.contact(who.upper()) or h.store.row("SELECT * FROM contacts WHERE phone=?", normalize_phone(who))
+            if not contact:
+                print("  No such person.")
+            elif not sure:
+                print(f"  This removes the name, number, messages and recordings of {contact['id']} ({contact['business_name'] or contact['contact_name'] or 'no name'}) for good.\n"
+                      f"  To go ahead, type: delete-person {contact['id']} yes")
+            else:
+                h.delete_person(contact["id"])
+                if h.store.contact(contact["id"])["deleted_at"]:  # otherwise an alert says why not
+                    print(f"  {contact['id']} was deleted. Older backups still have them until those are replaced.")
         elif verb == "note" and rest:
             print(f"  Saved as {h.add_note(rest)}.")
         elif verb == "forget":

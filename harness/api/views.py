@@ -2,6 +2,7 @@
 from ..domain.schemas import VehicleCategory
 from ..domain.sourcing import VEHICLE_DISPLAY_NAMES
 from ..domain.stages import OPEN
+from ..memory import stops
 from ..runtime.harness import Harness
 from ..tools.freight import missing, rupees
 
@@ -36,7 +37,7 @@ def desk(h: Harness, agent: dict) -> dict:
     s = h.store
     loads = [summary(s, l) for l in s.rows("SELECT * FROM loads ORDER BY rowid DESC LIMIT 200")]
     trips = [t["terms"]["margin"] for t in s.rows("SELECT terms FROM trips")]
-    return {"loads": loads, "approvals": [card(s, a) for a in h.pending_approvals()], "alerts": h.alerts(), "agent": agent,
+    return {"loads": loads, "approvals": [card(s, a) for a in h.pending_approvals()], "alerts": h.alerts(), "agent": agent, "paused": stops.paused(s),
             "totals": {"open": sum(l["open"] for l in loads), "booked": len(trips), "margin": sum(trips)}}
 
 

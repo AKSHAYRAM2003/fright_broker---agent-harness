@@ -8,7 +8,7 @@ from typing import Optional
 from ..channels.base import ChannelError, MaybeSent
 from ..domain.schemas import LoadStatus
 from ..domain.stages import OPEN, SOURCING, move
-from ..memory import stops
+from ..memory import erase, stops
 from ..memory.store import normalize_phone
 from ..model.base import Media, ModelError
 from ..policy import approvals
@@ -134,6 +134,12 @@ class Harness:
     def resume_all(self):
         stops.resume(self.store, self.limits)
 
+    def delete_person(self, contact_id: str):
+        """The owner removes someone's data at their request. Refused while they have an open load or trip. Done by the worker, moments later."""
+        erase.request(self.store, contact_id)
+        if self.worker:
+            erase.process(self.store)
+
     def pending_approvals(self) -> list[dict]:
         return self.store.rows("SELECT * FROM approvals WHERE status='pending' ORDER BY rowid")
 
@@ -166,6 +172,7 @@ class Harness:
     def run(self):
         """Do everything that is due now, then return."""
         self._flush()
+        erase.process(self.store)
         read_waiting(self)
         while load_id := self._next_load():
             try:
@@ -173,6 +180,7 @@ class Harness:
             except Exception as e:  # a bug must stop this load only, and be visible
                 self.crashed(load_id, e)
             self._flush()
+            erase.process(self.store)
 
     # --- routing --------------------------------------------------------
     def _route(self, contact: dict, reply_to: Optional[str]) -> Optional[str]:

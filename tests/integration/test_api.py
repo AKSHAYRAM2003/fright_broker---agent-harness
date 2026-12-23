@@ -217,7 +217,7 @@ def test_missing_contact_name_is_never_sent_as_none(make):
 PRIVATE = [("GET", "/desk"), ("GET", "/loads/L1"), ("GET", "/messages"), ("GET", "/transporters"), ("GET", "/notes"), ("GET", "/team"), ("GET", "/media/M1"), ("GET", "/me"),
            ("POST", "/approvals/AP1/decision"), ("POST", "/alerts/1/close"), ("POST", "/loads/L1/tell"), ("POST", "/loads/L1/resume"), ("POST", "/loads/L1/cancel"),
            ("POST", "/messages/M1/place"), ("POST", "/transporters"), ("PATCH", "/transporters/TR_1"), ("POST", "/notes"), ("DELETE", "/notes/N1"), ("POST", "/team"),
-           ("DELETE", "/team/U1"), ("POST", "/simulate")]
+           ("DELETE", "/team/U1"), ("POST", "/simulate"), ("GET", "/safety"), ("POST", "/pause"), ("POST", "/resume"), ("GET", "/people"), ("DELETE", "/people/SH_1")]
 OPEN = {("POST", "/signup"), ("POST", "/login"), ("POST", "/logout"), ("GET", "/health")}
 
 

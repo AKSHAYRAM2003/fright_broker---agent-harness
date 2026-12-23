@@ -30,7 +30,8 @@ PATH, MAX_BODY = "/webhooks/whatsapp", 4 * 1024 * 1024
 HELP = """  transporter +919800000000 BLR-BHW,BLR-PUN Name of business     add one before they first write
   approve AP1 [override]     reject AP1 <reason>     tell L1 <instruction>     resume L1
   note <lasting rule>        forget N1     notes     status     quit
-  pause                      stop all sending and the AI     resume-all     carry on"""
+  pause                      stop all sending and the AI     resume-all     carry on
+  delete-person SH_1         remove someone's data for good, when they ask; also takes a phone number"""
 
 
 def webhook(port: int, db, secret: str, verify_token: str) -> ThreadingHTTPServer:
