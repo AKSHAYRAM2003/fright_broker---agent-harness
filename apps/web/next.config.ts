@@ -15,14 +15,6 @@ const nextConfig: NextConfig = {
       },
     },
   },
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "happyrobot.b-cdn.net",
-      },
-    ],
-  },
 };
 
 export default nextConfig;

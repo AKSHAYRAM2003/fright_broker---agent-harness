@@ -1,0 +1,157 @@
+/* The landing page is a road: one load travels down it and stops at the gate. No JavaScript is used. */
+
+.lp :is(a, summary):focus-visible {
+  outline: 3px solid var(--color-rust);
+  outline-offset: 3px;
+}
+.lp .on-rust a:focus-visible {
+  outline-color: #fff;
+}
+
+/* Road: a dark strip with a dashed centre line, on the left on phones and in the middle on wide screens. */
+.lp-road {
+  --lane: 48px;
+  --gap: 16px;
+  --road-x: calc(var(--lane) / 2);
+  position: relative;
+  max-width: 72rem;
+  margin-inline: auto;
+  padding-inline: 16px;
+}
+.lp-road::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(16px + var(--road-x));
+  width: 20px;
+  translate: -50%;
+  background:
+    repeating-linear-gradient(to bottom, #fff 0 16px, transparent 16px 34px) center / 2px 100% no-repeat,
+    var(--color-road);
+}
+.lp-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--lane) minmax(0, 1fr);
+  column-gap: var(--gap);
+  row-gap: 20px;
+}
+.lp-step > .lp-people,
+.lp-step > .lp-agent {
+  grid-column: 2;
+}
+.lp-stone {
+  grid-column: 1;
+  grid-row: 1;
+}
+@media (min-width: 900px) {
+  .lp-road {
+    --lane: 112px;
+    --gap: 32px;
+    --road-x: 50%;
+    padding-inline: 32px;
+  }
+  .lp-road::before {
+    left: 50%;
+    width: 28px;
+  }
+  .lp-step {
+    grid-template-columns: minmax(0, 1fr) var(--lane) minmax(0, 1fr);
+  }
+  .lp-step > .lp-people {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .lp-step > .lp-agent {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .lp-stone {
+    grid-column: 2;
+  }
+}
+
+/* Highway kilometre stone, carrying the time. */
+.lp-stone {
+  position: relative;
+  justify-self: center;
+  align-self: start;
+  width: 48px;
+  padding: 20px 0 6px;
+  border: 2px solid var(--color-ink);
+  border-radius: 24px 24px 0 0;
+  background: linear-gradient(var(--color-marigold) 0 16px, var(--color-ink) 16px 18px, #fff 18px);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The gate, and what the visitor picks at it. */
+.lp-gate {
+  position: relative;
+  height: 40px;
+  overflow: hidden;
+  border-inline: 10px solid var(--color-ink);
+}
+.lp-gate > div {
+  height: 100%;
+  border-block: 5px solid var(--color-ink);
+  transition: transform 700ms cubic-bezier(0.6, 0, 0.2, 1);
+}
+.lp-try:has(#say-yes:checked) .lp-gate > div {
+  transform: translateX(calc(-100% + 24px));
+}
+.lp-choice {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 10px 20px;
+  border: 1px solid #a8a29e;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.lp-choice input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.lp-choice:has(#say-yes) {
+  border-color: var(--color-rust);
+  background: var(--color-rust);
+  color: #fff;
+}
+.lp-choice:hover {
+  background: #f5f4f0;
+}
+.lp-choice:has(#say-yes):hover {
+  background: #a02b1a;
+}
+.lp-choice:has(:checked) {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--color-ink);
+}
+.lp-choice:has(:focus-visible) {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 6px;
+}
+.lp-result {
+  display: none;
+}
+.lp-try:not(:has(:checked)) .lp-result[data-for="none"],
+.lp-try:has(#say-yes:checked) .lp-result[data-for="yes"],
+.lp-try:has(#say-no:checked) .lp-result[data-for="no"] {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-gate > div {
+    transition: none;
+  }
+}
