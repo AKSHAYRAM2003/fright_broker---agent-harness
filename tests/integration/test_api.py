@@ -100,6 +100,27 @@ def test_a_load_is_booked_through_the_api_alone(service, asha):
     assert desk["totals"]["margin"] == 6000 and not desk["approvals"]
 
 
+def test_a_trip_runs_from_booking_to_delivered_through_the_api(service, asha):
+    asha.post(f"/approvals/{quoted(asha)['id']}/decision", approve=True)
+    assert asha.post("/loads/L1/stage", stage="loaded").status_code == 400  # nobody is assigned yet
+    asha.post("/simulate", phone=SHARMA, text="KA01AB1234, driver Raju 98860 55555, office 97410 11111. Fitness 10 Mar 2027, insurance 15 Apr 2025, permit 20 May 2027, PUC 25 Jun 2026, licence 30 Jul 2030")
+    trip = asha.get("/loads/L1")["progress"]
+    assert trip["phones"] == ["+919886055555", "+919741011111"] and "Insurance expired" in trip["problems"][0] and not asha.get("/desk")["approvals"]
+    assert asha.post("/loads/L1/trip", insurance="soon").status_code == 400
+    assert asha.post("/loads/L1/trip", status="DELIVERED").status_code == 422
+    assert asha.post("/loads/L1/trip", insurance="2027-04-15", driver_phone="98860 55555").status_code == 200
+    card = asha.get("/desk")["approvals"][0]
+    assert card["tool"] == "assign_driver" and "M" in card["sources"][0]["id"] and any("Entered by Asha" in w for w in card["warnings"])
+    assert asha.post(f"/approvals/{card['id']}/decision", approve=True).status_code == 200
+    asha.post("/simulate", phone=SHARMA, text="loaded")
+    assert asha.post("/loads/L1/stage", stage="delivered").status_code == 200
+    load = asha.get("/loads/L1")
+    assert load["status"] == "DELIVERED" and all(s["at"] for s in load["progress"]["stages"]) and not load["in_trip"]
+    by_hand = [e["by"] for e in load["events"] if e["kind"] in ("trip_reported", "trip_details_saved")]
+    assert by_hand == [None, None, "Asha", None, "Asha"]  # the vehicle is saved first, then what belongs to it
+    assert asha.post("/loads/L1/cancel").status_code == 400
+
+
 def test_restart_midway_loses_nothing(service, asha):
     asha.post("/simulate", phone=SHIPPER, name="Meera", text=FULL)
     service.restart()
@@ -216,7 +237,7 @@ def test_missing_contact_name_is_never_sent_as_none(make):
 # --- who may see what ---------------------------------------------------
 PRIVATE = [("GET", "/desk"), ("GET", "/loads/L1"), ("GET", "/messages"), ("GET", "/transporters"), ("GET", "/notes"), ("GET", "/team"), ("GET", "/media/M1"), ("GET", "/me"),
            ("POST", "/approvals/AP1/decision"), ("POST", "/alerts/1/close"), ("POST", "/loads/L1/tell"), ("POST", "/loads/L1/resume"), ("POST", "/loads/L1/cancel"),
-           ("POST", "/messages/M1/place"), ("POST", "/transporters"), ("PATCH", "/transporters/TR_1"), ("POST", "/notes"), ("DELETE", "/notes/N1"), ("POST", "/team"),
+           ("POST", "/loads/L1/trip"), ("POST", "/loads/L1/stage"), ("POST", "/messages/M1/place"), ("POST", "/transporters"), ("PATCH", "/transporters/TR_1"), ("POST", "/notes"), ("DELETE", "/notes/N1"), ("POST", "/team"),
            ("DELETE", "/team/U1"), ("POST", "/simulate")]
 OPEN = {("POST", "/signup"), ("POST", "/login"), ("POST", "/logout"), ("GET", "/health")}
 
