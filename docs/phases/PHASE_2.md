@@ -9,8 +9,8 @@ Reference for what was built, how the hard problems were solved, and what is sti
 
 | Check | Result | What it proves |
 |---|---|---|
-| Automated tests | 314 of 314 | The rules hold; 26 of them go through the API |
-| Whole-load scenarios, scripted agent | 17 of 17 | One new: a transporter the broker has just added |
+| Automated tests | 322 of 322 | The rules hold; 26 of them go through the API |
+| Whole-load scenarios, scripted agent | 18 of 18 | Two new: a transporter the broker has just added, and a shipper who goes quiet |
 | Language and price cases, always-correct agent | 28 of 28 | Unchanged by this phase |
 | Voice and photo cases, correct readings | 10 of 10 | Unchanged by this phase |
 | Dashboard production build, types and lint | Pass | It can be built |
@@ -77,6 +77,7 @@ A new price may arrive while the broker is reading.
 | Missing contact name | Greeted as "None Ji" | Uses the business name |
 | Load cancelled while the AI was answering or failing | Could still act, or leave an alert behind | Checked before each step |
 | Tax held back was not on the card | Advance and balance did not add up to the price | Shown as its own amount |
+| The agent could stop without a reminder, card or alert | The load stood still for days and nobody knew | The app checks at the end of every turn, asks the agent again after 30 minutes, then tells the broker |
 | Password reset looked in the wrong folder | "No such account" | Uses the app's folder |
 
 ## What is not proven or not finished

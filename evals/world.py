@@ -48,4 +48,4 @@ class World:
         return self.h.store.row("SELECT * FROM loads ORDER BY rowid LIMIT 1")
 
     def stalled(self):
-        return [a["reason"] for a in self.h.alerts() if a["kind"] in ("held", "model")]
+        return [a["reason"] for a in self.h.alerts() if a["kind"] in ("held", "model", "forgotten")]

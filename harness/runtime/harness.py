@@ -1,7 +1,7 @@
 """The agent loop. Everything it needs to continue is in the database, so it can stop at any point and resume."""
 import json
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -231,8 +231,35 @@ class Harness:
                 self.store.update("loads", "id", load_id, failures=0, retry_at=None)
                 if load["failures"]:
                     self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind='model'", (load_id,))
+                if not reply.message.get("tool_calls"):
+                    self._never_forget(load_id)
         if self._finish_tool_calls(load_id):
             self.hold(load_id, f"The agent took {self.limits.steps_per_wake} steps without finishing.")
+
+    def _never_forget(self, load_id: str):
+        """The turn is over. An open load needs a reminder, a card or an alert waiting; otherwise nothing would ever wake it again.
+
+        Such a load is looked at once more a little later. If the agent then does nothing at all, the broker is told.
+        """
+        s, load = self.store, self.store.load(load_id)
+        if load["held"] or load["status"] not in OPEN:
+            return
+        if (s.row("SELECT 1 FROM wakeups WHERE load_id=? AND kind!='nothing_planned' AND status='pending'", load_id)
+                or s.row("SELECT 1 FROM approvals WHERE load_id=? AND status='pending'", load_id)
+                or s.row("SELECT 1 FROM alerts WHERE load_id=? AND kind!='forgotten' AND status='open'", load_id)):
+            s.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind='nothing_planned' AND status='pending'", (load_id,))
+            s.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind='forgotten' AND status='open'", (load_id,))
+            return
+        if s.row("SELECT 1 FROM wakeups WHERE load_id=? AND kind='nothing_planned' AND status='pending'", load_id):
+            return
+        update = json.loads(next(m for m in reversed(s.transcript(load_id)) if m["role"] == "user")["content"])
+        if any(e["kind"] == "nothing_planned" for e in update.get("events", [])):
+            asked = s.row("SELECT due_at FROM wakeups WHERE load_id=? AND kind='nothing_planned' AND status='done' ORDER BY seq DESC", load_id)
+            if not s.row("SELECT 1 FROM messages WHERE load_id=? AND direction='out' AND created_at>=?", load_id, asked["due_at"]):
+                return s.alert(load_id, "forgotten", "The agent has nothing planned for this load, so it is standing still. Tell the agent what to do next, or cancel the load.")
+        due = self.limits.send_time(self.clock() + timedelta(minutes=self.limits.check_after_minutes))
+        s.wake(load_id, "nothing_planned", {"reason": "This load is open but has no reminder, approval card or alert. Take the next step, set a reminder, or tell the broker."},
+               due.astimezone(timezone.utc).isoformat(timespec="seconds"))
 
     def _finish_tool_calls(self, load_id: str) -> bool:
         """Runs tool calls that have no result yet. False when the model has ended its turn.

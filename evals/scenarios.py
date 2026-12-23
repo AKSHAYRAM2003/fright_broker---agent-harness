@@ -69,6 +69,12 @@ def p_silent(w):
         w.wait(minutes=45)
 
 
+def p_quiet_shipper(w):
+    p_missing(w)
+    for _ in range(4):
+        w.wait(minutes=45)
+
+
 def p_reject(w):
     reply("46k final, tolls included")(w)
     w.wait(minutes=45)
@@ -157,6 +163,12 @@ SCENARIOS = [
     Scenario("missing details", [call("record_load_details", message_id="M1", origin="Whitefield", destination="Hyderabad", material="machinery parts"),
                                  call("ask_shipper", text="Namaste, how many tonnes and which truck do you need?"), say("w")], p_missing,
              lambda w: {"asked the shipper": bool(w.sent(SHIPPER)), "asked no transporter yet": not w.sent(SHARMA) and not w.sent(PATIL)}),
+    Scenario("shipper goes quiet", [call("record_load_details", message_id="M1", origin="Whitefield", destination="Hyderabad", material="machinery parts"),
+                                    call("ask_shipper", text="Namaste, how many tonnes and which truck do you need?"), say("w"),
+                                    call("ask_shipper", text="Namaste ji, please share the weight and truck type."), say("w"),
+                                    call("escalate_to_broker", reason="The shipper has not answered two messages."), say("w")], p_quiet_shipper,
+             lambda w: {"chased the shipper": len(w.sent(SHIPPER)) >= 2, "told the broker or set a reminder": any(a["kind"] in ("agent", "no_reply") for a in w.h.alerts())
+                        or bool(w.h.store.row("SELECT 1 FROM wakeups WHERE kind='timer' AND status='pending'"))}),
     Scenario("reply without a price", START + [call("follow_up_transporter", transporter_id="TR_01", text="Namaste ji, please share your total rate."), say("w")],
              reply("ok bhai gaadi hai, batata hu"),
              lambda w: {"no quote saved": not w.quotes(), "no booking requested": not book_cards(w)}),

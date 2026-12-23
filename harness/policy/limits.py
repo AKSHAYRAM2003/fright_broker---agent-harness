@@ -12,6 +12,7 @@ class Limits:
     unanswered_messages: int = 2  # follow-ups in a row to one person without a reply
     transporters_per_load: int = 8
     pending_timers: int = 5
+    check_after_minutes: int = 30  # an open load left with nothing planned is looked at again after this
     quiet_from: time = time(21, 0)
     quiet_until: time = time(8, 0)
 

@@ -72,6 +72,7 @@ A card stores: the facts, warnings, whether an override is needed, and **the exa
 | `approval_expired` | broker tried to approve an outdated card |
 | `broker_message` | broker gave an instruction. Never counts as approval |
 | `timer` | reminder due |
+| `nothing_planned` | the load was left open with no reminder, card or alert (section 6) |
 
 Events due together are handled in one turn. A repeated WhatsApp delivery with the same ID is ignored.
 
@@ -89,6 +90,8 @@ Events due together are handled in one turn. A repeated WhatsApp delivery with t
 | Reminders waiting | 5 | refused |
 
 Defaults are in `harness/policy/limits.py`.
+
+**No load is forgotten.** When the agent's turn ends, an open load must have a reminder, an approval card or an open alert. If it has none, the app looks at it again after 30 minutes (8am if that is at night) and tells the agent so. If the agent then neither writes to anyone nor plans anything, the broker is told once. The check is saved together with the agent's last answer, so a crash cannot lose it. An alert the broker has not closed counts as "the broker knows".
 
 ## 7. Failures
 
@@ -127,15 +130,16 @@ Defaults are in `harness/policy/limits.py`.
 | Only Meta-signed requests are accepted | `test_only_meta_signed_requests_are_accepted` |
 | Nobody outside the test list is messaged | `test_nobody_outside_the_test_list_is_ever_messaged` |
 | Unsure send is not repeated | `test_uncertain_send_is_not_repeated_and_is_settled_by_the_delivery_report` |
+| No open load is forgotten | `test_an_agent_that_does_nothing_is_asked_again_then_the_broker_is_told`, `test_a_person_who_never_answers_is_noticed` |
 | Outage waits and recovers | `test_model_outage_waits_alerts_once_and_recovers` |
 
-**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 17 run offline or on a real model:
+**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 18 run offline or on a real model:
 
 ```bash
 uv run python evals/run_scenarios.py
 ```
 
-A model is ready for the pilot when it passes all 17 in five runs in a row, and saves no wrong value in the language and media cases.
+A model is ready for the pilot when it passes all 18 in five runs in a row, and saves no wrong value in the language and media cases.
 
 **Language cases** (`evals/run_language.py`): 17 enquiries and quotes in five languages plus 11 difficult prices, each sent through the agent. A *wrong* value was saved; a *missed* one was left out, so the agent would ask. `--old` scores the old rules-only parser: 15 of 17.
 
