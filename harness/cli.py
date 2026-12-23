@@ -8,9 +8,11 @@ import argparse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .backup import BackupError, refuse_unfinished
 from .channels.simulated import SimulatedWhatsApp
 from .memory import stops
 from .memory.directory import add_transporter, seed_transporters
+from .memory.lock import AlreadyRunning, only_one
 from .memory.store import Store
 from .model.base import Media
 from .model.router import router_from_env
@@ -187,8 +189,10 @@ def main():
     if not a.live:
         return demo(a.reject)
     try:
-        live(a.db)
-    except ValueError as e:
+        with only_one(a.db):
+            refuse_unfinished(Path(a.db).parent)
+            live(a.db)
+    except (ValueError, AlreadyRunning, BackupError) as e:
         p.exit(2, f"{e}\n")
 
 

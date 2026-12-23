@@ -12,10 +12,13 @@ import sys
 import threading
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .backup import BackupError, refuse_unfinished
 from .channels import whatsapp
 from .cli import command, show
+from .memory.lock import AlreadyRunning, only_one
 from .memory.store import Store
 from .model.router import router_from_env
 from .runtime import inbox
@@ -101,6 +104,15 @@ def main():
         channel, model = whatsapp.from_env(env), router_from_env(env)
     except ValueError as e:
         p.exit(2, f"{e}\n")
+    try:
+        with only_one(a.db):  # a second copy would send too, and a restore must not replace the file now
+            refuse_unfinished(Path(a.db).parent)
+            start(a, env, channel, model)
+    except (AlreadyRunning, BackupError) as e:
+        p.exit(2, f"{e}\n")
+
+
+def start(a, env, channel, model):
     tools, problems = mcp.from_file()
     clock = lambda: datetime.now(timezone.utc)
     h = Harness(Store(a.db, clock), model, channel, clock, more_tools=tools, tool_problems=problems)

@@ -19,6 +19,7 @@ CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, broker_id TEXT NOT NULL RE
   role TEXT NOT NULL CHECK(role IN ('owner','dispatcher')), password TEXT NOT NULL, removed_at TEXT);
 CREATE TABLE IF NOT EXISTS sessions(key TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id), expires_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS failures(email TEXT NOT NULL, at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS invites(key TEXT PRIMARY KEY, expires_at TEXT NOT NULL, used_at TEXT, broker_id TEXT);
 """
 SHORT, LONG = timedelta(hours=12), timedelta(days=30)
 TRIES, WINDOW = 5, timedelta(minutes=15)
@@ -45,8 +46,9 @@ def _key(token: str) -> str:
 
 
 class Accounts:
-    def __init__(self, path: Path, clock: Callable[[], datetime]):
-        self.path, self.clock = Path(path), clock
+    def __init__(self, path: Path, clock: Callable[[], datetime], open_sign_up: bool = False):
+        """With `open_sign_up` a new business needs no invite. Only for practice data."""
+        self.path, self.clock, self.open_sign_up = Path(path), clock, open_sign_up
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._db() as db:
             db.executescript(SCHEMA)
@@ -71,12 +73,24 @@ class Accounts:
             return [r["id"] for r in db.execute("SELECT id FROM brokers ORDER BY rowid")]
 
     # --- people ---------------------------------------------------------
-    def sign_up(self, business: str, name: str, email: str, password: str) -> dict:
+    def new_invite(self, lasts: timedelta) -> str:
+        """A code for one new business. Only its hash is kept."""
+        code = secrets.token_urlsafe(16)
+        with self._db() as db:
+            db.execute("DELETE FROM invites WHERE used_at IS NULL AND expires_at<?", (self._at(),))
+            db.execute("INSERT INTO invites(key,expires_at) VALUES(?,?)", (_key(code), self._at(lasts)))
+        return code
+
+    def sign_up(self, business: str, name: str, email: str, password: str, invite: str = "") -> dict:
         """A new broker and its owner."""
         if len(business.strip()) < 2:
             raise ValueError("Give your business a name.")
         broker_id = secrets.token_hex(8)
         with self._db() as db:
+            # Used up in the same step as the account is made: a mistake in the form gives it back, and two people cannot share it.
+            if not self.open_sign_up and not db.execute("UPDATE invites SET used_at=?, broker_id=? WHERE key=? AND used_at IS NULL AND expires_at>?",
+                                                        (self._at(), broker_id, _key(invite.strip()), self._at())).rowcount:
+                raise ValueError("That invite code does not work. It may be mistyped, used or too old. Ask for a new one.")
             db.execute("INSERT INTO brokers VALUES(?,?,?)", (broker_id, business.strip(), self._at()))
             return self._add(db, broker_id, name, email, "owner", password)
 

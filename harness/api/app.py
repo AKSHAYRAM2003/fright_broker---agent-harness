@@ -7,8 +7,10 @@ from fastapi import APIRouter, Cookie, Depends, FastAPI, HTTPException, Request,
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from ..backup import refuse_unfinished
 from ..channels.simulated import SimulatedWhatsApp
 from ..memory.directory import add_transporter, edit_transporter
+from ..memory.lock import only_one
 from ..memory.store import Store
 from ..policy.approvals import ApprovalError
 from ..policy.limits import Limits
@@ -27,6 +29,7 @@ class SignUp(BaseModel):
     name: str = Short
     email: str = Short
     password: str = Field(max_length=200)
+    invite: str = Field("", max_length=120)
 
 
 class Login(BaseModel):
@@ -80,17 +83,19 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
                tools=(), tool_problems=()) -> FastAPI:
     """WhatsApp is simulated here: messages are saved and shown, never sent to a real phone."""
     data, channel = Path(data), channel or SimulatedWhatsApp()
-    accounts = Accounts(data / "accounts.db", clock)
+    accounts = Accounts(data / "accounts.db", clock, open_sign_up=practice)
     workers = Workers(data / "brokers", lambda store: Harness(store, model_factory(), channel, clock, limits, tools, tool_problems), clock)
 
     @asynccontextmanager
     async def lifespan(app):
-        try:
-            for broker_id in accounts.brokers():
-                workers.start(broker_id)
-            yield
-        finally:
-            workers.stop()
+        with only_one(data / "service"):  # so a restore cannot run now, even before there is any broker
+            refuse_unfinished(data)
+            try:
+                for broker_id in accounts.brokers():
+                    workers.start(broker_id)
+                yield
+            finally:
+                workers.stop()
 
     app = FastAPI(title="HappyFreight", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.workers = workers
@@ -151,11 +156,11 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
     # --- signing in -----------------------------------------------------
     @api.get("/health")
     def health():
-        return {"ok": all(not w.problem for w in workers.all())}
+        return {"ok": all(not w.problem for w in workers.all()), "invite_needed": not practice}
 
     @api.post("/signup")
     def sign_up(b: SignUp, request: Request, response: Response):
-        user = accounts.sign_up(b.business, b.name, b.email, b.password)
+        user = accounts.sign_up(b.business, b.name, b.email, b.password, b.invite)
         workers.start(user["broker_id"])
         signed_in(request, response, user["id"], False)
         return {"ok": True}
