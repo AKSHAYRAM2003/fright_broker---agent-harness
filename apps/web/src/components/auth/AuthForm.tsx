@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { AuthShowcase } from "@/components/auth/AuthShowcase";
-import { HappyRobotLogo } from "@/components/HappyRobotLogo";
+import { Logo } from "@/components/Logo";
 import { api, useAction } from "@/lib/api";
 
 const small = { fontSize: "12.5px", color: "#57534e" };
@@ -55,7 +55,7 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
       <div className="auth-form-panel">
         <div className="auth-top-bar">
           <Link href="/" className="auth-brand-link" aria-label="HappyFreight home">
-            <HappyRobotLogo className="h-6 sm:h-7 w-auto" />
+            <Logo />
           </Link>
           <Link href={signup ? "/login" : "/signup"} className="auth-nav-link">
             <span className="auth-nav-text">{signup ? "Sign in" : "Create an account"}</span>
