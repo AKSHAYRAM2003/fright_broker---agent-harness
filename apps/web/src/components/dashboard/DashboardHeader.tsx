@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { LogOut, Menu, MessageSquarePlus } from "lucide-react";
 import type { Me } from "@/lib/api";
 import { Badge, Button } from "./ui";
@@ -7,12 +8,14 @@ import { Badge, Button } from "./ui";
 export function DashboardHeader({
   me,
   practice,
+  stop,
   onMenu,
   onSimulate,
   onSignOut,
 }: {
   me?: Me;
   practice?: boolean;
+  stop?: ReactNode;
   onMenu: () => void;
   onSimulate: () => void;
   onSignOut: () => void;
@@ -27,6 +30,7 @@ export function DashboardHeader({
         {practice && <Badge tone="amber">Practice agent</Badge>}
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        {stop}
         <Button onClick={onSimulate}>
           <MessageSquarePlus className="h-4 w-4" />
           <span className="hidden sm:inline">Send a test message</span>

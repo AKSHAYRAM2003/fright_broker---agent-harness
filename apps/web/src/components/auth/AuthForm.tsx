@@ -6,14 +6,15 @@ import { useState } from "react";
 import { AlertCircle, Eye, EyeOff, Loader2 } from "lucide-react";
 import { AuthShowcase } from "@/components/auth/AuthShowcase";
 import { HappyRobotLogo } from "@/components/HappyRobotLogo";
-import { api, useAction } from "@/lib/api";
+import { api, useAction, usePoll } from "@/lib/api";
 
 const small = { fontSize: "12.5px", color: "#57534e" };
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
   const signup = mode === "signup";
-  const [form, setForm] = useState({ business: "", name: "", email: "", password: "" });
+  const [form, setForm] = useState({ business: "", name: "", email: "", password: "", invite: "" });
+  const { data: health } = usePoll<{ invite_needed: boolean }>(signup ? "/health" : null, 60000);
   const [remember, setRemember] = useState(false);
   const [show, setShow] = useState(false);
   const { busy, error, run } = useAction();
@@ -77,6 +78,12 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
             }}
             style={{ display: "flex", flexDirection: "column", gap: "1rem" }}
           >
+            {signup && health?.invite_needed && (
+              <div>
+                {field("invite", "Invite code", "off")}
+                <p style={{ ...small, margin: "6px 0 0" }}>New businesses join by invitation. A code works once.</p>
+              </div>
+            )}
             {signup && field("business", "Business name", "organization")}
             {signup && field("name", "Your name", "name")}
             {field("email", "Email", "email", "email")}

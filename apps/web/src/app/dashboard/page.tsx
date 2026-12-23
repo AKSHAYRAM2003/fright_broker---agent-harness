@@ -5,6 +5,7 @@ import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { DashboardSidebar, type View } from "@/components/dashboard/DashboardSidebar";
 import { LoadsView } from "@/components/dashboard/LoadsView";
 import { MessagesView } from "@/components/dashboard/MessagesView";
+import { PauseButton, StopBanner } from "@/components/dashboard/Safety";
 import { SettingsView } from "@/components/dashboard/SettingsView";
 import { SimulatorDialog } from "@/components/dashboard/SimulatorDialog";
 import { TransportersView } from "@/components/dashboard/TransportersView";
@@ -58,11 +59,13 @@ export default function DashboardPage() {
         <DashboardHeader
           me={me}
           practice={desk?.agent.practice}
+          stop={desk && !desk.paused && <PauseButton onChange={refresh} />}
           onMenu={() => setMenu(true)}
           onSimulate={() => setSimulating(true)}
           onSignOut={() => void api("/logout", {}).finally(toLogin)}
         />
         <main className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-5">
+          {desk && <StopBanner paused={desk.paused} limit={loose.find((a) => a.kind === "daily_limit")} onChange={refresh} />}
           <Problem>{error || desk?.agent.problem}</Problem>
           {!desk && !error && <p className="text-[13px] text-[#57534e]">Opening your loads…</p>}
           {desk && view === "loads" && (

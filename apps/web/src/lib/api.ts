@@ -70,11 +70,24 @@ export type Approval = {
 
 export type Alert = { seq: number; load_id: string | null; kind: string; reason: string; created_at: string };
 
+export type Pause = { by: string; at: string };
+
+export type SafetyState = {
+  paused: Pause | null;
+  used: { tokens: number; cost: number };
+  limit: { tokens: number; cost: number };
+  limit_reached: boolean;
+  history: { seq: number; at: string; by: string | null; kind: "sending_paused" | "sending_resumed" | "person_deleted"; contact: string | null }[];
+};
+
+export type Person = { id: string; kind: "shipper" | "transporter"; name: string; phone: string; deleting: boolean; why_not: string | null };
+
 export type Desk = {
   loads: LoadSummary[];
   approvals: Approval[];
   alerts: Alert[];
   agent: { practice: boolean; running: boolean; problem: string | null };
+  paused: Pause | null;
   totals: { open: number; booked: number; margin: number };
 };
 

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { api, type Me, useAction, usePoll } from "@/lib/api";
+import { SafetyCards } from "./Safety";
 import { Badge, Button, Card, Field, inputStyle, Problem } from "./ui";
 
 export function SettingsView({ me }: { me: Me }) {
@@ -11,6 +12,7 @@ export function SettingsView({ me }: { me: Me }) {
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <Rules />
         <Team me={me} />
+        <SafetyCards me={me} />
       </div>
     </div>
   );
