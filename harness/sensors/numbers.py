@@ -1,0 +1,36 @@
+"""Finds the numbers that are really in a message, so the model cannot invent one."""
+import re
+
+from .lexicon import normalize_script_digits
+
+_PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
+_PLATE = re.compile(r"\b[a-z]{2}[\s-]?\d{1,2}[\s-]?[a-z]{1,3}[\s-]?\d{4}\b", re.I)
+_DATE = re.compile(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b")
+_START = r"(?<![A-Za-z\d])(?<!\d[.,])"
+_THOUSAND = r"(?:k|thousand|hazaa?r|hajaa?r|saa?vira|हज़ार|हज़ार|हजार|ಸಾವಿರ)"
+_LAKH = r"(?:lakhs?|lacs?|l|लाख|ಲಕ್ಷ)"
+_SCALED = [(re.compile(rf"{_START}(\d+(?:\.\d+)?)\s*{unit}(?!\w)", re.I), scale)
+           for unit, scale in ((_THOUSAND, 1_000), (_LAKH, 100_000))]
+_PLAIN = re.compile(rf"{_START}(\d{{1,3}}(?:,\d{{2,3}})+|\d{{4,6}})(?!\d)(?!\.\d)(?!\s*(?:kgs?|kms?)\b)", re.I)
+_PER_TONNE = re.compile(r"(?:\bper|/|\bprati|प्रति|ಪ್ರತಿ)\s*(?:mt\b|ton|टन|ಟನ್)|\bpmt\b|\bton\s*k[ae]\s*(?:hisa+b|rate)", re.I)
+
+
+def redact_phones(text: str) -> str:
+    return _PHONE.sub("[phone hidden]", normalize_script_digits(text))
+
+
+def money_amounts(text: str) -> set[float]:
+    """Every rupee amount written in digits. Prices spelled in words are not recognised."""
+    t = _DATE.sub(" ", _PLATE.sub(" ", redact_phones(text)))
+    t = re.sub(r"(?:₹|\brs\.?|\binr)\s*(?=\d)", " ₹ ", t, flags=re.I)
+    found = {round(float(m) * scale, 2) for rx, scale in _SCALED for m in rx.findall(t)}
+    found |= {float(m.replace(",", "")) for m in _PLAIN.findall(t)}
+    return {n for n in found if n >= 1000}
+
+
+def all_numbers(text: str) -> set[float]:
+    return {float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", redact_phones(text))}
+
+
+def is_per_tonne(text: str) -> bool:
+    return bool(_PER_TONNE.search(normalize_script_digits(text)))

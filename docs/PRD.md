@@ -1,139 +1,115 @@
-# Product Requirements Document (PRD)
-## Project: Indian Freight Broker AI Operations Harness (v1 MVP)
+# HappyFreight: Product Requirements
 
----
+An AI agent that runs a small Indian freight broker's loads over WhatsApp, while the broker keeps control of the money.
 
-## 1. Executive Summary & Vision
+**Status labels:** **Built** means it works and is tested on simulated WhatsApp. **Planned** means it does not exist yet. No broker uses the product yet, and the agent has not been run with a real AI model.
 
-### 1.1 Problem Statement
-Small-to-medium freight brokers in India manage millions of rupees in road freight daily using fragmented WhatsApp messages, phone calls, paper diaries, and manual Excel sheets. 
-This operational chaos causes:
-- High quote turnaround times (30–90 minutes per load inquiry).
-- Margin leakage due to calculation errors or unstandardized pricing.
-- Inability to scale (a 2-person brokerage is capped at 5–10 loads/day before breaking).
-- Constant friction in tracking shipments and verifying Proof of Delivery (POD) documents.
+Related: [Architecture](ARCHITECTURE.md) (how it works), [Specs](SPECS.md) (exact rules).
 
-### 1.2 Product Vision
-Build a **Domain-Specific AI Operations Harness** designed specifically for Indian freight brokers. 
-- It acts as an **internal copilot/back-office assistant** that ingests messy multimodal communication (WhatsApp text, voice notes, photos of documents), organizes the load lifecycle into a deterministic Finite State Machine (FSM), enforces financial and legal guardrails, and surfaces prioritized actions in a simple **Broker Action Queue**.
-- **Core Mantra:** *Software for the broker, but WhatsApp for the rest of the ecosystem.*
+## 1. Problem
 
----
+A two-person brokerage runs on WhatsApp, phone calls and Excel. For every load someone must read a messy message, ask for what is missing, message transporters one by one, chase replies, compare prices, work out the margin and confirm. That causes:
 
-## 2. Target Personas & Stakeholders
+- slow quotes: 45–90 minutes per enquiry
+- margin lost to arithmetic and unclear terms
+- a ceiling of about 5–8 active loads per person
 
-| Persona | Role | Primary Interface | Key Needs & Pain Points |
-| :--- | :--- | :--- | :--- |
-| **Broker Owner / Partner** | Primary Customer | Web Dashboard | Wants to maximize daily load volume, prevent margin leakage, track receivables/payables, and protect their proprietary client/transporter network. |
-| **Operations / Dispatcher** | Daily Operator | Web Dashboard & Mobile Web | Spends 8+ hours making phone calls, typing into Excel, following up on truck availability, and answering "Where is the truck?" questions. |
-| **Transporter / Fleet Owner** | External Supplier | Pure WhatsApp (No App) | Wants clear load requirements, fast booking confirmations, and prompt advance/balance payments. Speaks informal Hinglish/regional dialects. |
-| **Truck Driver** | On-Ground Execution | WhatsApp / SMS | Needs pickup Google Maps pin, warehouse contact, and a simple way to submit Bilty and POD photos. |
-| **Shipper / Manufacturer** | Customer | WhatsApp & Tracking Link | Demands fast quotes, vehicle compliance assurance, proactive transit milestone alerts, and verified digital PODs. |
+These figures are our starting assumptions. Check them with real brokers during the pilot.
 
----
+## 2. Product idea
 
-## 3. Scope Boundaries (v1 MVP)
+**Software for the broker, WhatsApp for everyone else.** Shippers, transporters and drivers install nothing.
 
-### 3.1 In-Scope (Must Have for v1)
-1. **WhatsApp Inbound Load Extraction:**
-   - Parsing informal English, Hindi, and Hinglish messages into structured load records (Origin, Destination, Material, Weight, Vehicle Type, Target Date).
-   - Identifying missing attributes and drafting single-tap clarification queries.
-2. **Deterministic Domain State Machine (FSM):**
-   - Enforcing strict lifecycle transitions (`INQUIRY` → `RFQ_DISPATCHED` → `QUOTES_RECEIVED` → `BOOKED` → `IN_TRANSIT` → `DELIVERED` → `CLOSED`).
-3. **Smart RFQ Outreach & Quote Parsing:**
-   - Lane-based transporter matching from the broker’s private contacts.
-   - Sending structured RFQ messages over WhatsApp to top 3–5 candidate transporters.
-   - Parsing informal quotes (text and transcribed voice notes) into a normalized comparison table.
-4. **Financial & Compliance Guardrails:**
-   - Margin floor calculation: $\text{Margin} = \text{Customer Rate} - \text{Transporter Rate} - \text{Estimated Charges}$.
-   - Automatic blocking of quotes that violate the minimum broker margin (e.g., < ₹2,500 or < 5%).
-   - Human-in-the-Loop (HITL) confirmation required for any financial commitment.
-5. **Broker Operations Console (UI):**
-   - **Action Queue:** Prioritized list of tasks requiring human approval (Quote Approvals, Missing Info, Exceptions).
-   - **Load Board:** Visual pipeline of active shipments and statuses.
-   - **Transporter & Lane Directory:** Historical rates and past performance ratings.
-6. **Basic Document & POD Verification:**
-   - Vision OCR pipeline to inspect uploaded POD photos: check for receiver stamp presence, signature, and handwritten shortage/damage remarks.
+The product is an agent, not a chat box or a message parser. It owns a load until there is a booking worth approving: it decides what to do next, waits, wakes up when someone replies or a reminder is due, and asks the broker when money is involved.
 
-### 3.2 Out-of-Scope (Deferred to v2 / v3)
-- Direct payment processing / wallet balance management (no holding or escrowing freight funds).
-- Hardware GPS device sales or direct telematics installations.
-- Open public load marketplace (no sharing of confidential broker contacts/loads across competitor brokers).
-- Autonomous external phone-call negotiation bots (all external calls/negotiations remain human-assisted or strictly human-confirmed).
+| The agent does by itself | The broker decides | Nobody can bypass |
+|---|---|---|
+| Reads enquiries and replies in mixed languages | Bookings | Margin floor: ₹2,500 and 5% |
+| Asks shippers for missing details | Counter-offers | Prices must exist in a real message |
+| Requests rates, chases silent transporters | Prices sent to shippers | Vehicle weight limits |
+| Compares quotes, proposes one | Anything the agent escalates | Load stages in order |
 
----
+## 3. Users
 
-## 4. Key User Stories & Acceptance Criteria
+| User | Uses | Needs |
+|---|---|---|
+| Broker owner (customer) | Dashboard | More loads, protected margin, private contacts |
+| Dispatcher | Dashboard, phone | Less chasing, only the decisions that matter |
+| Transporter | WhatsApp only | Clear requests, quick confirmation, their own language |
+| Driver | WhatsApp only | Pickup point, simple photo upload |
+| Shipper | WhatsApp only | Fast price, no surprises |
 
-### Epic 1: Load Intake & Structuring
-- **User Story 1.1:** As an Operations Dispatcher, when a shipper sends a messy WhatsApp message with load details, I want the system to automatically extract key fields so that I don't have to manually retype them into an Excel sheet.
-  - *Acceptance Criteria:*
-    - Ingests text strings like *"Kal subah Whitefield se Pune 16T Taurus urgent FMCG"*.
-    - Accurately populates: Origin (`Whitefield, Bengaluru`), Destination (`Pune`), Weight (`16 Tonnes`), Vehicle Class (`10-Wheeler Taurus`), Cargo (`FMCG`), Date (`Tomorrow Morning`).
-    - If weight or body type is missing, marks state as `INCOMPLETE` and highlights the missing field with a proposed clarification prompt.
+## 4. Main flow
 
-### Epic 2: RFQ Sourcing & Quote Comparison
-- **User Story 2.1:** As a Broker, I want to dispatch RFQs to my preferred transporters for a specific route with one click, so that I can collect quotes in parallel without making 10 individual phone calls.
-  - *Acceptance Criteria:*
-    - Filters transporter directory by route affinity (e.g., Bengaluru → Mumbai/Pune).
-    - Sends personalized WhatsApp RFQs to up to 5 verified transporters.
-    - As quotes arrive on WhatsApp, the system automatically parses numeric amounts, notes accessorials (e.g., "loading extra", "tolls inclusive"), and updates the comparison table.
+1. A shipper writes: *"Pharma load Peenya to Bhiwandi 6 Jan, budget 52k"*.
+2. The agent saves what is there and asks for weight and truck type.
+3. It picks transporters who serve the lane and requests rates.
+4. One replies *"ok will check"*. That is not a price, so the agent asks again.
+5. Another replies *"46k final"*. The agent saves ₹46,000 and compares.
+6. The broker gets a card: price, margin, original message, warnings, and the exact messages that will go out.
+7. The broker approves. The trip is saved and both sides are told, once.
 
-### Epic 3: Margin Protection & Booking Approval (HITL)
-- **User Story 3.1:** As a Broker Owner, I want the system to safeguard my profit margins and require my explicit approval before confirming any booking with a transporter.
-  - *Acceptance Criteria:*
-    - Given a Customer Rate of ₹50,000 and a Transporter Quote of ₹46,000, calculates Gross Margin = ₹4,000 (8.0%).
-    - If Gross Margin < Configured Threshold (e.g., ₹2,500 or 5%), blocks auto-progression and raises a `MARGIN_VIOLATION` alert with options: [Counter Transporter], [Request Shipper Rate Hike], or [Manual Override].
-    - Requires a physical click/tap on `[Approve & Confirm]` before any booking confirmation is dispatched to the transporter.
+Try it: `uv run python -m harness.cli`
 
-### Epic 4: In-Transit Exception Tracking & POD Closure
-- **User Story 4.1:** As a Dispatcher, I want proactive alerts when a vehicle is halted or delayed, so that I can inform the customer before they call me to complain.
-  - *Acceptance Criteria:*
-    - Tracks milestone check-ins (Loading Complete, Gate-Out, Midpoint, Destination Arrival).
-    - If no milestone update or vehicle check-in occurs within the expected SLA (e.g., > 6 hours stationary), flags an item on the Action Queue: `DELAY_EXCEPTION`.
-- **User Story 4.2:** As a Broker, when a driver uploads a photo of the signed POD, I want the system to inspect the document for stamps and damages so that I can close the trip quickly and invoice the shipper.
-  - *Acceptance Criteria:*
-    - Vision model checks image quality, receiver company seal/stamp, and signature.
-    - Checks for handwritten annotations indicating deduction (e.g., "Shortage 2 boxes", "Dented").
-    - If clean, marks status as `DELIVERY_VERIFIED` and prepares customer dispatch packet.
+## 5. Requirements
 
----
+### Built
 
-## 5. Domain Business Rules & Indian Freight Taxonomy
+| ID | Requirement |
+|---|---|
+| R1 | The agent chooses its own next step from a fixed set of tools |
+| R2 | Missing details are asked for; transporters are not contacted until route, weight and vehicle are known |
+| R3 | A reply without a price is never treated as a quote. Per-tonne prices are not saved as totals |
+| R4 | Rate requests go only to verified transporters in the broker's own list |
+| R5 | At most two follow-ups to one person without a reply, then the broker is told |
+| R6 | Bookings, counter-offers and customer prices need the broker's approval |
+| R7 | An approval covers exactly what the card shows. A new message or changed detail expires it |
+| R8 | Below-margin bookings need a second, explicit override |
+| R9 | Automatic messages with prices, margin, phone numbers, other parties' names or booking promises are blocked |
+| R10 | The agent sends nothing between 9pm and 8am IST. Messages the broker approves go at once |
+| R11 | After a crash nothing is sent or booked twice |
+| R12 | If the AI is down, the load waits and the broker is told |
+| R13 | The broker can message the agent, resume a held load and cancel a load |
+| R14 | Every step is in a log that cannot be edited through the app |
 
-### 5.1 Standard Indian Truck Types (Taxonomy Contract)
-The system must normalize vernacular terms into standard categories:
-- **LCV / Small Commercial:** Tata Ace (Chota Hathi, 1T), Pickup / Bolero (1.5T - 2.5T).
-- **ICV (Intermediate):** 14ft / 17ft / 19ft (4T - 7T).
-- **MCV / HCV (Multi-Axle & Taurus):** 
-  - 6-Wheeler (Open / Container, 9T - 10T)
-  - 10-Wheeler Taurus (16T - 18T)
-  - 12-Wheeler / 14-Wheeler (21T - 25T)
-- **High-Cube Containers:**
-  - 32ft SXL (Single Axle, 7.5T)
-  - 32ft MXL (Multi Axle, 14T - 18T)
-  - 32ft / 40ft HQ (High Cube, FMCG / E-commerce volume)
+R9 catches known patterns, not every possible wording. See [Architecture, limits](ARCHITECTURE.md#known-limits).
 
-### 5.2 Financial Calculation & Settlement Formulas
-$$\text{Gross Margin} = \text{Shipper Freight} - \text{Transporter Agreed Freight}$$
-$$\text{Transporter Advance Payable} = \text{Agreed Freight} \times 0.70 \quad (\text{Standard 70-80\% on Loading})$$
-$$\text{Transporter Balance Payable} = \text{Agreed Freight} - \text{Advance Paid} - \text{Mamool/Batta} - \text{TDS (1-2\%)} - \text{Deductions}$$
+### Planned, in order
 
----
+| Phase | What | Done when |
+|---|---|---|
+| **1. Prove the AI** | Run scenarios and language cases on 2–3 models | One model passes all 9 scenarios in 5 runs in a row |
+| **2. Connect the dashboard** | API, sign-in, real cards replacing demo data | A broker can approve, reject, override and message the agent on screen |
+| **3. Real WhatsApp pilot** | WhatsApp Business API, Postgres, 2–3 friendly brokers | 50 real loads with no wrong price and no duplicate booking |
+| **4. After booking** | Vehicle papers check, driver details, trip milestones, delay alerts | No driver is assigned on expired papers |
+| **5. Delivery and money** | Delivery-proof photo checks, payment reminders | A clean delivery closes within 2 hours |
+| **Later** | Voice notes, negotiating within broker-set limits | Only after pilot data shows it is safe |
 
-## 6. Success Metrics & KPIs
+## 6. Measures
 
-| Metric | Baseline (Manual Operations) | v1 MVP Target |
-| :--- | :--- | :--- |
-| **Quote Turnaround Time** | 45–90 minutes | < 15 minutes |
-| **Daily Capacity per Operator** | 5–8 active loads | 25–40 active loads |
-| **Margin Leakage Rate** | 3–5% of revenue lost to math/terms errors | < 0.2% |
-| **POD Processing Turnaround** | 3–7 days (physical courier/lost photos) | < 2 hours from delivery |
-| **Critical AI Hallucination Rate** | N/A | **0%** on rates and vehicle tonnage |
+| Measure | Today (assumed) | Target |
+|---|---|---|
+| First rate request sent | 45–90 min to a quote | Quote in under 15 min |
+| Active loads per person | 5–8 | 25–40 |
+| Wrong prices or weights approved | Unknown | 0 |
+| Bookings without approval | Not applicable | 0, always |
+| Broker accepts the agent's proposal | Not applicable | Over 70% in the pilot |
+| AI cost per load | Not applicable | Measure in phase 1, then set a limit |
 
----
+## 7. Not doing
 
-## 7. Open Technical Assumptions & Dependencies
-1. **WhatsApp Connectivity:** Initial MVP testing will use official WhatsApp Business Cloud API sandbox or Twilio WhatsApp API for message exchange.
-2. **LLM Reasoning & Extraction:** Multi-modal LLMs (Gemini / Claude / GPT-4o) with structured JSON schemas (Pydantic / Instructor) for extraction.
-3. **Storage & Multi-Tenancy:** PostgreSQL with strict row-level security (RLS) or tenant isolation to safeguard proprietary broker data.
+Holding or moving money, GPS hardware, a public load marketplace, sharing any broker's data with another, or AI phone calls that negotiate.
+
+## 8. Risks
+
+| Risk | Response |
+|---|---|
+| The AI misreads a message | The original text is on the card; prices and weights must appear in it |
+| Someone tries to trick the AI | Money actions need the broker, whatever the AI believes |
+| WhatsApp rules or cost | Meta limits general-purpose AI assistants on its business platform; ours is a business's own operations, but confirm this, message templates and Indian pricing with Meta before phase 3 |
+| Customer messages pass through an AI gateway | Phone numbers are hidden; request providers that do not store data; tell brokers |
+| Brokers do not trust it | Start with every price approved; widen only with evidence |
+
+## 9. Must fix before any public launch
+
+The current landing page is a copy of happyrobot.ai, including its **customer logos, case studies and brand images**. Replace all of it. Publishing it would claim customers we do not have and use other companies' property.

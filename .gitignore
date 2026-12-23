@@ -32,3 +32,6 @@ dist/
 # Agent Skills & Cache
 .agents/
 skills-lock.json
+
+# Local broker databases
+/data/
