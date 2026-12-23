@@ -35,3 +35,11 @@ skills-lock.json
 
 # Local broker databases
 /data/
+
+# AI coding tools (local only)
+.claude/
+.codex/
+.cursor/
+.gemini/
+.impeccable/
+.freebuff/
