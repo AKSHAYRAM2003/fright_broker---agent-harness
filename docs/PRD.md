@@ -112,4 +112,12 @@ Holding or moving money, GPS hardware, a public load marketplace, sharing any br
 
 ## 9. Must fix before any public launch
 
-The current landing page is a copy of happyrobot.ai, including its **customer logos, case studies and brand images**. Replace all of it. Publishing it would claim customers we do not have and use other companies' property.
+**Done:** the landing page copied from happyrobot.ai is gone, with its customer logos, case studies, images, fonts, styles and logo. The new page is original, says the product is in early testing, and shows one made-up load marked as an example. `/privacy` shows the privacy policy.
+
+**Still to do:**
+
+- Add a real privacy contact address in `apps/web/src/lib/site.ts` and `docs/privacy-policy.html`. Until then `/privacy` says none is published.
+- Have the owner confirm the claims on the page and the privacy policy.
+- Set `NEXT_PUBLIC_SITE_URL` to the real address.
+- Update the page when the product changes, above all "early testing, practice loads only" and what happens after a booking.
+- Finish phase 3A in [Phases](PHASES.md), including the Next.js update.
