@@ -51,7 +51,7 @@ def main():
     for name, meter in models.items():
         started = time.monotonic()
         print(f"\n{name}")
-        results = repeat(SCENARIOS, a.runs, lambda s: run_scenario(s, meter)[0], parallel=a.live)
+        results = repeat(SCENARIOS, a.runs, lambda s: run_scenario(s, meter)[0], parallel=a.at_once if a.live else 1)
         passed = 0
         for s, runs in zip(SCENARIOS, results):
             good = sum(all(r.values()) for r in runs)

@@ -83,3 +83,13 @@ def test_private_reasoning_is_replayed_only_to_the_model_that_wrote_it():
     said = {"role": "assistant", "content": "x", "reasoning_details": [1], "_model": "a"}
     assert clean([said], "a") == [{"role": "assistant", "content": "x", "reasoning_details": [1]}]
     assert clean([said], "b") == [{"role": "assistant", "content": "x"}]
+
+
+def test_an_empty_answer_is_not_sent_back():
+    """A model may end its turn with private reasoning only. Without that reasoning nothing is left, and providers refuse an empty message."""
+    asked = {"role": "user", "content": "hi"}
+    silent = {"role": "assistant", "content": None, "reasoning_content": "done", "_model": "a"}
+    acted = {"role": "assistant", "content": None, "tool_calls": [{"id": "1"}], "_model": "a"}
+    assert clean([asked, silent, acted], "a", only_standard_fields=True) == [asked, {"role": "assistant", "content": None, "tool_calls": [{"id": "1"}]}]
+    assert clean([asked, silent], "b") == [asked]
+    assert clean([asked, silent], "a") == [asked, {"role": "assistant", "content": None, "reasoning_content": "done"}]

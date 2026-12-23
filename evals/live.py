@@ -16,7 +16,7 @@ from harness.model.router import router_from_env
 from harness.settings import load_env
 
 RESULTS = Path(__file__).parent / "results"
-WORKERS = 4
+WORKERS = 4  # loads at once; --at-once 1 suits an account with little or no credit
 
 
 class Meter:
@@ -52,6 +52,7 @@ def options(doc: str) -> argparse.ArgumentParser:
     p.add_argument("--yes", action="store_true", help="accept the cost shown")
     p.add_argument("--models", help="main models to compare, as provider:model, separated by commas; default MODEL_NAME")
     p.add_argument("--runs", type=int, default=1, help="times to repeat; a model must pass 5 in a row to be ready")
+    p.add_argument("--at-once", type=int, default=WORKERS, help="loads to run side by side; use 1 if the provider answers 402 or 429")
     p.add_argument("--max-usd", type=float, default=3.0, help="stop a model's run at this cost, when the gateway reports cost")
     return p
 
@@ -85,9 +86,9 @@ def live_models(p, a, tokens_needed: int, readers_only: bool = False) -> dict[st
     return models
 
 
-def repeat(cases: list, runs: int, one, parallel: bool) -> list[list]:
+def repeat(cases: list, runs: int, one, parallel: int) -> list[list]:
     """results[i] holds the outcome of every run of cases[i]."""
-    with ThreadPoolExecutor(WORKERS if parallel else 1) as pool:
+    with ThreadPoolExecutor(max(parallel, 1)) as pool:
         jobs = [[pool.submit(one, c) for _ in range(runs)] for c in cases]
         return [[j.result() for j in row] for row in jobs]
 

@@ -23,8 +23,11 @@ _WHY = {401: " The key was not accepted.", 402: " The account needs credits or a
 def clean(messages: list[dict], model: str, only_standard_fields: bool = False) -> list[dict]:
     """Our own notes stay here, and one model's private reasoning is never replayed to another."""
     if only_standard_fields:
-        return [{k: v for k, v in m.items() if k in _STANDARD} for m in messages]
-    return [{k: v for k, v in m.items() if k != "_model" and (k not in _REASONING or m.get("_model", model) == model)} for m in messages]
+        kept = [{k: v for k, v in m.items() if k in _STANDARD} for m in messages]
+    else:
+        kept = [{k: v for k, v in m.items() if k != "_model" and (k not in _REASONING or m.get("_model", model) == model)} for m in messages]
+    # An answer that held only reasoning is now empty, and providers refuse empty messages.
+    return [m for m in kept if m["role"] != "assistant" or any(v for k, v in m.items() if k != "role")]
 
 
 class GatewayModel:

@@ -110,7 +110,7 @@ def main():
     for name, meter in models.items():
         started = time.monotonic()
         print(f"\n{name}")
-        results = repeat(todo, a.runs, lambda c: run_case(c, meter), parallel=a.live)
+        results = repeat(todo, a.runs, lambda c: run_case(c, meter), parallel=a.at_once if a.live else 1)
         wrong = missed = right = 0
         for c, runs in zip(todo, results):
             bad, left = sum(bool(r["wrong"]) for r in runs), sum(bool(r["missed"]) and not r["wrong"] for r in runs)

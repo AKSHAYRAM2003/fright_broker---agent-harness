@@ -51,7 +51,7 @@ def main():
                 print(f"No model is set for MODEL_{kind.upper()}; those cases are skipped.")
         todo = [c for c in todo if meter.can_read(media(c["file"]).kind)]
     started = time.monotonic()
-    results = repeat(todo, a.runs, lambda c: run_case(c, meter), parallel=a.live)
+    results = repeat(todo, a.runs, lambda c: run_case(c, meter), parallel=a.at_once if a.live else 1)
     flat = [r["result"] for runs in results for r in runs]
     for c, runs in zip(todo, results):
         if any(r["result"] != "right" for r in runs):
