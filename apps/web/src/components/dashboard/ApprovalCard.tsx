@@ -9,13 +9,15 @@ import { Badge, Button, inputStyle, Problem } from "./ui";
 const heading = ({ tool, facts: f }: Approval) =>
   tool === "assign_driver"
     ? `Send ${f.vehicle_number} with driver ${f.driver_name}?`
+    : tool === "remind_shipper"
+    ? `Remind the shipper about ${rupees(f.amount)}?`
     : tool === "book_transporter"
     ? `Book ${f.transporter} for ${rupees(f.amount)}?`
     : tool === "send_counter_offer"
       ? `Offer ${f.transporter} ${rupees(f.amount)}?`
       : `Quote the shipper ${rupees(f.amount)}?`;
 
-const YES = { book_transporter: "Book and send", send_counter_offer: "Send offer", send_customer_quote: "Send price", assign_driver: "Assign and tell the shipper" };
+const YES = { book_transporter: "Book and send", send_counter_offer: "Send offer", send_customer_quote: "Send price", assign_driver: "Assign and tell the shipper", remind_shipper: "Send reminder" };
 const PAPERS: Record<string, string> = { fitness: "Fitness (RC)", insurance: "Insurance", permit: "Permit", puc: "PUC", licence: "Driving licence" };
 
 function numbers({ tool, facts: f }: Approval): [string, string][] {
@@ -25,6 +27,11 @@ function numbers({ tool, facts: f }: Approval): [string, string][] {
       ["Driver's phone", f.driver_phone ?? ""],
       ...Object.entries(f.papers ?? {}).map(([paper, till]): [string, string] => [`${PAPERS[paper]} valid till`, day(till)]),
       ["Expected delivery", f.expected_delivery ? day(f.expected_delivery) : "Not known"],
+    ];
+  if (tool === "remind_shipper")
+    return [
+      ["Shipper still owes", rupees(f.amount)],
+      ["Was due", f.due ? day(f.due) : ""],
     ];
   if (tool === "send_customer_quote")
     return [
@@ -71,7 +78,7 @@ export function ApprovalCard({ card, onChange }: { card: Approval; onChange: () 
 
       <div className="space-y-4 p-4">
         <dl className="grid gap-x-4 gap-y-3 max-sm:grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
-          {card.tool !== "assign_driver" && <div>
+          {card.tool !== "assign_driver" && card.tool !== "remind_shipper" && <div>
             <dt className="text-[12px] text-[#57534e]">Your margin</dt>
             <dd className={`text-lg font-bold ${card.needs_override ? "text-[#991b1b]" : "text-[#065f46]"}`}>
               {rupees(f.margin)}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { AnalyticsView } from "@/components/dashboard/AnalyticsView";
 import { DashboardHeader } from "@/components/dashboard/DashboardHeader";
 import { DashboardSidebar, type View } from "@/components/dashboard/DashboardSidebar";
 import { LoadsView } from "@/components/dashboard/LoadsView";
@@ -83,6 +84,7 @@ export default function DashboardPage() {
           )}
           {desk && view === "messages" && <MessagesView alerts={loose} onChange={refresh} onOpenLoad={openLoad} />}
           {desk && view === "transporters" && <TransportersView adding={adding} onAdding={setAdding} />}
+          {desk && view === "analytics" && <AnalyticsView />}
           {me && view === "settings" && <SettingsView me={me} />}
         </main>
       </div>

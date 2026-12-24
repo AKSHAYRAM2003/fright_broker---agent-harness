@@ -6,6 +6,7 @@ from .lexicon import normalize_script_digits
 _GAP = r"[\s.–-]{0,3}"
 _MOBILE = re.compile(rf"(?<!\d)(?:(?:\+|00)?91{_GAP}|0{_GAP})?([6-9]\d(?:{_GAP}\d){{8}})(?!\d)")  # however the digits are grouped
 _LONG = re.compile(r"(?<!\d)0\d{2,4}[\s-]\d{6,8}(?!\d)|\d{9,}")  # landlines, and anything long enough to be a phone, account or ID number
+_BANK = re.compile(r"\b[A-Z]{4}0[A-Z0-9]{6}\b|(?<!\d)\d{4}(?:[\s-]\d{4}){2,4}(?:[\s-]\d{1,3})?(?!\d)|\b(?:a/c|acc?t|account)\b[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?\d[\d\s-]{4,}\d|[\w.-]{2,}@[a-z][\w.-]+", re.I)  # IFSC code, card, account, UPI id
 _PLATE = re.compile(r"\b[a-z]{2}[\s-]?\d{1,2}[\s-]?[a-z]{1,3}[\s-]?\d{4}\b", re.I)
 _DATE = re.compile(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b")
 _START = r"(?<![A-Za-z\d])(?<!\d[.,])"
@@ -20,7 +21,8 @@ _PER_TONNE = re.compile(r"(?:\bper|/|\bprati|प्रति|ಪ್ರತಿ)\s*
 
 
 def redact_phones(text: str) -> str:
-    return _LONG.sub("[phone hidden]", _MOBILE.sub("[phone hidden]", normalize_script_digits(text)))
+    """Hides phone numbers, and bank, card and UPI details, before a model sees the text."""
+    return _BANK.sub("[bank detail hidden]", _LONG.sub("[phone hidden]", _MOBILE.sub("[phone hidden]", normalize_script_digits(text))))
 
 
 def mobiles(text: str) -> list[str]:

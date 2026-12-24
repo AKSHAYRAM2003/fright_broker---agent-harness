@@ -17,7 +17,7 @@ from ..policy.approvals import ApprovalError
 from ..policy.limits import Limits
 from ..runtime import trips
 from ..runtime.harness import Harness
-from . import views
+from . import delivery, views
 from .accounts import Accounts, TooManyTries
 from .safety import add_routes
 from .worker import Workers
@@ -339,6 +339,7 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
             return {"load_id": h.receive(b.phone, b.text, name=b.name.strip() or None)}
 
     add_routes(api, desk, person, owner, limits)
+    delivery.add_routes(api, desk, person, limits, practice)
     app.state.addresses = {(m, r.path) for r in api.routes for m in r.methods - {"HEAD"}}
     app.include_router(api)
     return app

@@ -35,7 +35,7 @@ def add_routes(api, desk, person, owner, limits):
     def delete_person(contact_id: str, user=Depends(owner)):
         """Saved here and carried out by the worker, usually within seconds."""
         with desk(user, changes=True) as h:
-            if not h.store.contact(contact_id):
+            if not erase.exists(h.store, contact_id):
                 raise HTTPException(404, "There is no such person.")
             h.delete_person(contact_id)
         return {"ok": True}

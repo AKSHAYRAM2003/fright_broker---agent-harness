@@ -45,6 +45,8 @@ class Tool:
     run: Callable  # AUTO: (ctx, args) -> dict. ASK: (ctx, args) -> Proposal
     execute: Optional[Callable] = None  # ASK only: (ctx, card) -> None, after the broker approves
     before: Optional[Callable] = None  # ASK only: (ctx, args) -> None. Checked when the card is requested, not while it is open
+    by_app: bool = False  # put forward by the app itself. The model is not offered it and cannot call it
+    stages: Optional[set] = None  # offered to the model only in these stages, to save tokens. The rules in `run` decide what is allowed
     outside: bool = False  # answered by another program: only looks things up, and may be slow
 
 
@@ -53,21 +55,27 @@ class ToolRegistry:
         self.tools = {t.name: t for t in tools}
         self.limits = limits
 
-    def schemas(self) -> list[dict]:
+    def schemas(self, status: Optional[str] = None) -> list[dict]:
         return [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.args.model_json_schema()}}
-                for t in self.tools.values() if permission_for(t.name) != Permission.DENY]
+                for t in self.tools.values() if permission_for(t.name) != Permission.DENY and not t.by_app and (status is None or t.stages is None or status in t.stages)]
 
     def is_outside(self, name: str) -> bool:
         return name in self.tools and self.tools[name].outside
 
     def call(self, store, load_id: str, name: str, raw_args: str) -> dict:
         permission = permission_for(name)
-        if name not in self.tools or permission == Permission.DENY:
+        if name not in self.tools or permission == Permission.DENY or self.tools[name].by_app:
             result = {"ok": False, "error": f"There is no tool called {name}."}
         else:
             result = self._call(self.tools[name], permission, store, load_id, raw_args)
         store.event(load_id, "tool_called", tool=name, args=raw_args, ok=result["ok"], error=result.get("error"))
         return result
+
+    def put_forward(self, store, load_id: str, name: str) -> dict:
+        """The app asks the broker for something itself, through the same checks and the same kind of card."""
+        if permission_for(name) != Permission.ASK:
+            raise ValueError(f"{name} does not ask the broker.")
+        return self._call(self.tools[name], Permission.ASK, store, load_id, "{}")
 
     def _call(self, tool: Tool, permission: Permission, store, load_id: str, raw_args: str) -> dict:
         try:

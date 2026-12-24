@@ -472,8 +472,8 @@ def test_silence_on_the_road_and_a_late_delivery(make, clock):
     assert "delivery was expected 8 Jan, 08:00 PM" in alerts(h, "trip_late")[0]
     trips.set_stage(h, "L1", "delivered")
     calls = h.model.calls
-    later(h, clock, days=3)
-    assert h.model.calls == calls
+    later(h, clock, minutes=1)
+    assert h.model.calls == calls + 1  # it asks for the receipt; test_delivery.py covers the rest
 
 
 def test_nobody_is_asked_at_night(make, clock):
@@ -614,7 +614,7 @@ def test_the_practice_agent_takes_a_trip_to_delivered(make, clock):
     later(h, clock, hours=24)
     assert "delivered?" in h.channel.sent[-1]["text"]
     hear(h, "delivered")
-    assert status(h) == "DELIVERED" and not h.alerts()
+    assert status(h) == "DELIVERED" and [a["kind"] for a in h.alerts()] == ["advance_due"]
 
 
 def test_the_practice_agent_refuses_expired_papers(make):
@@ -694,3 +694,25 @@ def test_one_message_about_two_trucks_gives_no_vehicle_paper(make):
     h = booked(make, details(vehicle_number="KA01AB1234", insurance="2028-04-15"), say("w"))
     hear(h, "KA01AB1234 insurance 15 Apr 2025, KA05CD6789 insurance 15 Apr 2028")
     assert known(h) == {"vehicle_number": "KA01AB1234"} and "more than one vehicle" in last(h)["not_saved"]["insurance"]
+
+
+def test_a_card_undone_by_a_new_message_comes_back_soon(make, clock):
+    """The transporter writes before the broker has decided. Nobody else's answer is awaited, so there is no long wait."""
+    h = booked(make, details(**ALL), ASSIGN, say("w"))
+    hear(h, GOOD)
+    h.model.steps = [say("w")]
+    hear(h, "loaded")
+    assert not h.pending_approvals()
+    h.model.steps = [ASSIGN, say("w")]
+    later(h, clock, minutes=2)
+    assert not h.pending_approvals()  # the agent's own turn may still be running
+    later(h, clock, minutes=5)
+    assert [c["tool"] for c in h.pending_approvals()] == ["assign_driver"]
+
+
+def test_the_practice_agent_does_not_repeat_what_the_app_has_told_the_broker(make):
+    h = booked(make)
+    h.model = PracticeModel()
+    hear(h, "delivered")
+    assert len([a for a in h.alerts() if "no driver has been assigned" in a["reason"].lower()]) == 1
+    assert "receipt" not in h.channel.sent[-1]["text"]  # the app did not accept that it was delivered

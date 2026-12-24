@@ -7,6 +7,7 @@ from datetime import timedelta
 from typing import Optional
 
 from ..channels.base import DownloadError
+from ..domain.stages import AFTER
 from ..memory import stops
 from ..model.base import Media, ModelError
 from ..model.gateway import AUDIO_FORMATS
@@ -95,7 +96,7 @@ def _finish(h, item: dict, readings: list[str], why_not: Optional[str] = None, t
         s.update("media", "message_id", item["message_id"], status="unreadable" if why_not else "read", readings=readings)
         s.event(item["load_id"], "media_unreadable" if why_not else "media_read", message_id=item["message_id"], readings=readings, reason=why_not)
         m = s.message(item["message_id"])
-        if tell_broker:
+        if tell_broker and s.load(item["load_id"])["status"] not in AFTER:  # an unread receipt goes to the broker anyway
             s.alert(item["load_id"], "media", f"A {name} from {m['contact_id']} was not read: {why_not}. The agent will ask them to type it.")
         approvals.expire_stale(s, h.registry, item["load_id"])
         evidence = s.evidence(m)

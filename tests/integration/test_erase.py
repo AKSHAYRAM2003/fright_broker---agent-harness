@@ -21,7 +21,7 @@ from tests.integration.test_safety import BOOK, SOURCED, quoted
 
 OWNER = {"id": "U1", "name": "Asha", "role": "owner"}
 SECRETS = ["Ramesh", "Sharma", "9845012345", "98450 12345", "46k final", "46K FINAL", "my cousin will drive"]
-TO_DELIVERED = [LoadStatus.DRIVER_ASSIGNED, LoadStatus.LOADING_COMPLETED, LoadStatus.IN_TRANSIT, LoadStatus.DELIVERED]
+TO_DELIVERED = [LoadStatus.DRIVER_ASSIGNED, LoadStatus.LOADING_COMPLETED, LoadStatus.IN_TRANSIT, LoadStatus.DELIVERED, LoadStatus.CLOSED]
 
 
 def desk(h, actor=OWNER):
@@ -124,11 +124,13 @@ def test_who_deleted_whom_and_when_stays_on_record_without_the_name(make):
 @pytest.mark.parametrize("setup,words", [
     (lambda h, load: None, "still open"),
     (lambda h, load: h.store.update("loads", "id", load, status="IN_TRANSIT"), "trip"),
+    (lambda h, load: h.store.update("loads", "id", load, status="DELIVERED"), "receipt or payments"),
+    (lambda h, load: h.store.update("loads", "id", load, status="POD_VERIFIED"), "receipt or payments"),
 ])
 @pytest.mark.parametrize("who", ["TR_01", "SH_1"])
 def test_refused_while_a_load_or_trip_is_going_on(make, setup, words, who):
     h, load = busy_life(make)
-    if words == "trip":
+    if words != "still open":
         finish(h, load)
     setup(h, load)
     before = everything(h.store)

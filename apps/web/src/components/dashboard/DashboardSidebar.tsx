@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { Inbox, MessageSquareText, PanelLeft, Settings2, Truck, X } from "lucide-react";
+import { ChartNoAxesColumn, Inbox, MessageSquareText, PanelLeft, Settings2, Truck, X } from "lucide-react";
 import { LogoMark } from "@/components/Logo";
 
-export type View = "loads" | "messages" | "transporters" | "settings";
+export type View = "loads" | "messages" | "transporters" | "analytics" | "settings";
 
 export const VIEWS: { id: View; label: string; icon: typeof Inbox }[] = [
   { id: "loads", label: "Loads", icon: Inbox },
   { id: "messages", label: "Messages", icon: MessageSquareText },
   { id: "transporters", label: "Transporters", icon: Truck },
+  { id: "analytics", label: "Analytics", icon: ChartNoAxesColumn },
   { id: "settings", label: "Team and rules", icon: Settings2 },
 ];
 

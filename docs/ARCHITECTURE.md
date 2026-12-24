@@ -49,13 +49,13 @@ flowchart TD
 
 | Folder | Job |
 |---|---|
-| `harness/runtime/` | The loop, context, photo and voice reading, wake-ups, message routing, sending |
-| `harness/tools/` | The 13 freight tools, 3 trip tools, outside tools through MCP, and the single gate they all pass through |
+| `harness/runtime/` | The loop, context, photo and voice reading, wake-ups, message routing, sending, watching trips, receipts and payments |
+| `harness/tools/` | The 13 freight tools, 3 trip tools, the payment reminder only the app can put forward, outside tools through MCP, and the single gate they all pass through |
 | `harness/mcp_servers/` | Our own MCP server: which trucks can carry a weight |
 | `harness/policy/` | Who may do what, limits, approvals |
-| `harness/sensors/` | Real-number check, leak check, Indian language number reading |
-| `harness/domain/` | Stages, margin, weight limits, rate-request template. No AI |
-| `harness/memory/` | SQLite store, transporter directory, route and transporter history, the stop switch and daily limit, deleting a person |
+| `harness/sensors/` | Real-number check, leak check, Indian language number reading, judging a delivery receipt |
+| `harness/domain/` | Stages, margin, weight limits, what is owed, rate-request template. No AI |
+| `harness/memory/` | SQLite store, transporter directory, route and transporter history, receipts and payments, figures, the stop switch and daily limit, deleting a person or a driver |
 | `harness/model/` | Gateway adapter, model routing, a scripted fake for tests, and the practice agent |
 | `harness/channels/` | Where messages go: simulated WhatsApp, or the real one for test numbers |
 | `harness/api/` | Dashboard API, sign-in, and the worker that runs the agent for each broker |
@@ -85,11 +85,13 @@ stateDiagram-v2
     DRIVER_ASSIGNED --> LOADING_COMPLETED: transporter reports
     LOADING_COMPLETED --> IN_TRANSIT: transporter reports
     IN_TRANSIT --> DELIVERED: transporter reports
-    DELIVERED --> POD_VERIFIED: planned
-    POD_VERIFIED --> CLOSED: planned
+    DELIVERED --> POD_VERIFIED: clean receipt, or broker accepts
+    DELIVERED --> CLOSED: broker closes by hand
+    POD_VERIFIED --> CLOSED: all paid, or broker closes by hand
+    CLOSED --> POD_VERIFIED: a payment was a mistake
 ```
 
-The allowed moves are in code for every stage. The agent works up to `DELIVERED`. Any stage before `IN_TRANSIT` can be cancelled.
+The allowed moves are in code for every stage. After `DELIVERED` the agent only asks for the receipt; code judges it, and people decide on doubts and money. Any stage before `IN_TRANSIT` can be cancelled.
 
 ## 5. Surviving a crash
 
@@ -99,6 +101,7 @@ The allowed moves are in code for every stage. The agent works up to `DELIVERED`
 | During a tool | Effect and result are one transaction: both or neither |
 | While sending | Marked "sending" first. After a crash it is **not** re-sent; the broker is asked to check |
 | Approval waiting | It is a saved row; a restart changes nothing |
+| Judging a receipt, recording a payment, closing | One transaction each. What is due is worked out again from saved data, never kept as a reminder that could be lost |
 | Paused | Read from the database in the same step that claims a message, so a restart or a second program cannot get round it |
 | Deleting a person | All of it or nothing, including unlocking and locking the audit log |
 | Double approval | One trip per load and one per approval, enforced by the database |
@@ -119,7 +122,7 @@ The adapter speaks the OpenAI-compatible chat format that both OpenRouter and Ex
 
 ## 7. Privacy and tenants
 
-- **Built:** one database file per broker, chosen from the signed-in person, so no query can mix two brokers. Accounts are in a separate file. Decisions carry a name. The audit log rejects edits and deletes, with one exception: deleting a person at their request (`harness/memory/erase.py`), which only the owner can start.
+- **Built:** one database file per broker, chosen from the signed-in person, so no query can mix two brokers. Accounts are in a separate file. Decisions carry a name. The audit log rejects edits and deletes, with one exception: deleting a person at their request (`harness/memory/erase.py`, `erase_driver.py`), which only the owner can start.
 - **Planned with hosting (3A):** Postgres with row-level security, encrypted contact details, automatic backups on another machine.
 
 ```mermaid
@@ -142,6 +145,10 @@ Only the worker acts, so a page request can never cause a second send.
 - **Prices typed in words** ("pachaas hazaar") or short form ("46 final") are not accepted; the agent must ask for digits.
 - **A transporter with two loads:** a reply is matched if they swipe-reply to our message or name one trip's vehicle. Otherwise it goes to the broker.
 - **Paper dates are the transporter's word.** No government record is checked, and a photo is not checked for forgery.
+- **A receipt is judged from what the reader wrote down.** If both readings miss a damage remark or see a stamp that is not there, it is verified wrongly. No real model has been measured on receipts, and a forged receipt is not detected.
+- **Damage and "paid" in messages are found by known words** in English, Hindi and Kannada. On a receipt it is stricter: any remark that is not plainly harmless goes to the broker. An odd wording can be missed; a harmless one can bring in the broker.
+- **Payments are what a person typed.** No bank is asked.
+- **A payment reminder may not arrive** on real WhatsApp if the shipper has not written in 24 hours. The card says so.
 - **Progress is read from known phrases** in English, Hindi and Kannada. An unusual wording is asked about again.
 - **A shipper with an open enquiry:** new messages join that load.
 - **Quotes do not expire with time** yet.

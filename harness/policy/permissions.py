@@ -26,6 +26,7 @@ PERMISSIONS = {
     "send_customer_quote": Permission.ASK,
     "book_transporter": Permission.ASK,
     "assign_driver": Permission.ASK,
+    "remind_shipper": Permission.ASK,  # the app puts it forward; the model is never offered it
 }
 
 

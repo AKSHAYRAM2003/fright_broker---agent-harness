@@ -4,7 +4,8 @@ from typing import Optional
 
 from ..domain.papers import NEEDED, PAPERS, VEHICLE_PAPERS, plate_key, problems
 from ..domain.schemas import LoadStatus
-from ..domain.stages import TRIP
+from ..domain.stages import HAS_TRIP
+from . import proofs
 from ..policy.limits import IST
 from ..sensors.documents import pickup_moment
 from ..sensors.evidence import versions
@@ -80,10 +81,10 @@ def paper_problems(store, load: dict) -> list[str]:
 def for_model(store, load: dict) -> dict:
     """The trip as the agent may see it. The driver's phone is only "saved" or not."""
     trip = store.trip(load["id"])
-    if not trip or load["status"] not in TRIP:
+    if not trip or load["status"] not in HAS_TRIP:
         return {}
     have = {f: r["value"] for f, r in facts(store, load["id"]).items()}
     if "driver_phone" in have:
         have["driver_phone"] = "saved"
     waiting = {"still_needed": still_needed(store, load), "problems": paper_problems(store, load)} if load["status"] == LoadStatus.BOOKED.value else {}
-    return {"trip": {"transporter_id": trip["transporter_id"], "saved": have, **waiting}}
+    return {"trip": {"transporter_id": trip["transporter_id"], "saved": have, **waiting, **proofs.for_model(store, load)}}

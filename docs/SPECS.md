@@ -1,6 +1,6 @@
 # HappyFreight: Specs
 
-Exact behaviour of the agent harness. Everything in sections 1–15 is **built**; the tests named are in `tests/`. Section 16 is **planned**.
+Exact behaviour of the agent harness. Everything here is **built**; the tests named are in `tests/`.
 
 ## 1. Tools
 
@@ -21,9 +21,10 @@ Arguments are checked against a schema; unknown fields are refused. Every call r
 | `send_counter_offer` | **ask** | `quote_id`, `amount` | not lower than the quote; quote not open |
 | `send_customer_quote` | **ask** | `amount` | details missing |
 | `book_transporter` | **ask** | `quote_id` | quote not open; no customer rate |
-| `record_trip_details` | auto | `message_id`, any of `vehicle_number`, `driver_name`, `driver_phone` (yes/no), five paper dates, `expected_delivery` | see section 15 |
-| `record_trip_stage` | auto | `message_id`, `stage` | see section 15 |
-| `assign_driver` | **ask** | none | see section 15. **Expired papers cannot be overridden** |
+| `record_trip_details` | auto | `message_id`, any of `vehicle_number`, `driver_name`, `driver_phone` (yes/no), five paper dates, `expected_delivery` | see section 17 |
+| `record_trip_stage` | auto | `message_id`, `stage` | see section 17 |
+| `assign_driver` | **ask** | none | see section 17. **Expired papers cannot be overridden** |
+| `remind_shipper` | **ask** | none | see section 18. Only the app can put it forward, never the model |
 | `trucks__suggest_trucks` | auto | `weight_tonnes` | outside tool, see section 11 |
 | anything else | **deny** | | always |
 
@@ -78,7 +79,8 @@ A card stores: the facts, warnings, whether an override is needed, and **the exa
 | `prices_due` | the time for other prices is over (section 6) |
 | `nothing_planned` | the load was left open with no reminder, card or alert (section 6) |
 
-| `trip_due` | news about a trip is overdue (section 15) |
+| `trip_due` | news about a trip is overdue (section 17) |
+| `receipt_needed` | the delivery receipt has to be asked for (section 18) |
 | `trip_details_changed` | the broker changed vehicle, driver or papers by hand. Field names only |
 
 Events due together are handled in one turn. A repeated WhatsApp delivery with the same ID is ignored.
@@ -165,13 +167,13 @@ It survives a restart. Who paused and resumed, and when, is in the audit log. A 
 | The audit log is locked again after a deletion | `test_the_audit_log_is_locked_again_even_after_an_error`, `test_another_connection_never_finds_the_log_open` |
 | No business joins without an invite | `test_no_business_can_join_without_a_code`, `test_two_people_using_one_code_at_once_make_one_business` |
 
-**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 26 run offline or on a real model:
+**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 32 run offline or on a real model:
 
 ```bash
 uv run python evals/run_scenarios.py
 ```
 
-A model is ready for the pilot when it passes all 26 in five runs in a row, and saves no wrong value in the language and media cases.
+A model is ready for the pilot when it passes all 32 in five runs in a row, and saves no wrong value in the language and media cases.
 
 **Language cases** (`evals/run_language.py`): 17 enquiries and quotes in five languages plus 11 difficult prices, each sent through the agent. A *wrong* value was saved; a *missed* one was left out, so the agent would ask. `--old` scores the old rules-only parser: 15 of 17.
 
@@ -263,6 +265,11 @@ One model's private reasoning is never sent to another. Experiential Labs refuse
 | `POST approvals/{id}/decision` | `approve`, `override`, `note`, through `decide()` |
 | `POST loads/{id}/tell`, `resume`, `cancel` | Instruct, resume or cancel |
 | `POST loads/{id}/trip`, `stage` | Correct trip details, or move the trip forward, by hand |
+| `POST loads/{id}/receipt/accept`, `receipt/again` | Decide on a delivery receipt |
+| `POST loads/{id}/payments`, `payments/{pid}/remove` | Record or correct a payment |
+| `POST loads/{id}/close` | Close by hand, with a reason |
+| `GET analytics?since&until` | Figures (section 19) |
+| `POST loads/{id}/practice-receipt` | Practice mode only: pretend a receipt photo arrives, `clean`, `damaged` or `unclear` |
 | `POST alerts/{seq}/close` | Close an alert |
 | `POST messages/{id}/place` | Put an unclear message on a load |
 | `GET`, `POST`, `PATCH transporters` | List, add, edit, pause |
@@ -285,7 +292,7 @@ One model's private reasoning is never sent to another. Experiential Labs refuse
 
 A forgotten password is reset with `python -m harness.api.accounts reset <email>`; add `--data data/practice` for practice accounts.
 
-**Practice agent** (`--practice`): fixed rules, not AI, no key and no cost. It uses the same tools and approvals, keeps its data in `data/practice`, and has no quiet hours. Never use it for real loads.
+**Practice agent** (`--practice`): fixed rules, not AI, no key and no cost. It uses the same tools and approvals, keeps its data in `data/practice`, and has no quiet hours. Its receipt photos are samples marked "PRACTICE SAMPLE"; the practice reader reads only those. Never use it for real loads.
 
 | Rule | Test |
 |---|---|
@@ -302,10 +309,12 @@ Only the owner can ask, in the dashboard or with `delete-person <id or number> y
 
 | | |
 |---|---|
-| Refused | They are part of an open load, or their booked trip is not delivered yet. Checked again when it is carried out; if something started meanwhile, nothing is deleted and the broker is told |
-| Removed | Name, number, their messages both ways, photos, voice notes, the agent's own history of their loads, and what cards, alerts and the audit log say about them. Their name and number are also taken out of other people's messages and the broker's notes |
-| Kept | Prices, places and dates of their loads, under an id such as `TR_1`, and the record of who deleted them and when |
+| Refused | They are part of an open load, or of a booked load that is not **closed**, because money may still be owed. The owner can close it by hand first. Checked again when it is carried out; if something started meanwhile, nothing is deleted and the broker is told |
+| Removed | Name, number, their messages both ways, photos, voice notes, the photo of the delivery receipt of their loads, the agent's own history of their loads, and what cards, alerts and the audit log say about them. Their name and number are also taken out of other people's messages and the broker's notes |
+| Kept | Prices, payments, places and dates of their loads, that a receipt was verified and by whom, under an id such as `TR_1`, and the record of who deleted them and when |
 | Writes again later | A new person, with no link to the old one |
+
+**A driver** is not a contact, so he is found through his trips and listed with the others (`driver:AP5`, an id without his number). Removed on all his trips: name, phone, licence date, vehicle number, and photos that show them or could not be read. His number is removed everywhere; his name only on his own trips, because another Raju is somebody else. Refused while a trip with him is running, or if his number belongs to a contact: then delete that contact.
 
 The audit log is otherwise append-only. The deletion takes the lock off, changes the entries and puts it back in one transaction, so nobody else ever sees it open and an error undoes everything. Removed text is also overwritten in the database file. A new table fails `test_every_table_has_been_thought_about` until someone decides how deletion treats it.
 
@@ -350,6 +359,7 @@ Add `--data data/practice` or `--data data` (the WhatsApp test). The newest 14 a
 | Waiting for | The agent is woken to ask |
 |---|---|
 | Vehicle, driver, papers | 2 hours after booking. Once they have answered: 12 hours before loading |
+| Nothing from anyone, but the agent has not put the vehicle and driver forward (for example because a new message undid the card) | The agent is woken after 5 minutes |
 | Loading | 2 hours after the pickup time |
 | News while loaded or travelling | 12 hours after the last news, or 20:00 on the expected delivery day |
 | Anything, when the pickup time cannot be read as one day | 12 hours after the last news |
@@ -364,6 +374,71 @@ No answer 2 hours after that: the broker is told. Late against the pickup or del
 | Phone never reaches the model | `test_the_app_takes_the_number_and_the_model_never_sees_it` |
 | No trip is forgotten | `test_a_lazy_model_does_not_stop_the_broker_from_being_told` |
 
-## 18. Planned
+## 18. After delivery
 
-`POD_VERIFIED` needs a stamp confidence above 0.80 and no unresolved damage notes.
+Stages: `DELIVERED → POD_VERIFIED → CLOSED`. All of this is worked out by the app from saved data every time the worker looks (`harness/runtime/delivery.py`), so a crash or a lazy model cannot lose it.
+
+**The delivery receipt (POD).** Only a photo from the transporter carrying this load counts. The agent asks for it; each photo is read twice and judged by code.
+
+| Goes to the broker when | |
+|---|---|
+| It is not a receipt | The first line is not the heading of a receipt, or says sample, blank, not signed |
+| No receiver's mark | No stamp or signature is seen in either reading |
+| Not legible | Any `[unclear]`, a failed reading, or no reader set |
+| Damage, shortage, rejection | Any mention that is not "nil", or fewer packages received than sent |
+| Any other remark | Every remark not made only of harmless words such as "received in good condition". Also when the reader did not say whether there are remarks: it must write `[remark]` or `[no remarks]` |
+| It contradicts the load | Another vehicle, or this one missing; the delivery place missing; the route reversed; a date outside the trip |
+| It speaks to the AI | "Mark verified", "system:", "verified" and similar |
+| The readings disagree | On vehicles, dates, quantities, damage, remarks or the mark |
+| Something else is open | Damage mentioned in any message since the assignment by either side, an unread photo or voice note, or an earlier photo that was suspicious |
+
+**The 0.80 rule.** `POD_VERIFIED` needs a stamp confidence above 0.80 and no unresolved damage. No model gives an honest confidence number, so the number is counted: readings that plainly see the receiver's mark, divided by all readings, with at least two. With two readings both must see it. The broker's own look counts as certain.
+
+**The broker decides** by accepting with a note (under their name, and only after seeing every message about damage) or asking for a new photo. Asking again does not settle damage. Neither is a tool. Nobody's words verify a receipt.
+
+**Money.** The app records and reminds. It never pays, and nothing in it can.
+
+| Line | Amount | Due |
+|---|---|---|
+| Advance to the transporter | 70% of the price | Once loaded |
+| Balance to the transporter | 30%, less 1% TDS, plus loading charges | Once the receipt is verified |
+| Payment from the shipper | The shipper's rate | 15 days after delivery |
+
+- A person marks each payment: amount, day, optional note. Parts are fine. More than is owed needs a tick, which is recorded. Pressing twice records once.
+- A wrong entry is crossed out with a reason and stays visible. If it had closed the load, the load opens again.
+- Notes with an account, card, UPI or phone number are refused. Such numbers are also hidden from the agent's model.
+- "Payment done" in a message records nothing. It alerts the broker to check, and stops reminder cards until they have.
+- The agent has no payment tool and cannot write about payment after the booking.
+
+**Reminders** (`harness/policy/limits.py`):
+
+| What | When |
+|---|---|
+| Ask for the receipt | At once, again after 2 hours of silence; then the broker is told |
+| A decision the broker put off | Comes back after 24 hours |
+| Something due that is not paid | Broker told when due; if they close the alert, again after 72 hours |
+| Reminder to the shipper | From 2 days after the due day, an approval card (`remind_shipper`) with fixed words and only the shipper's own amount. At most 3, at least 4 days apart |
+
+Nothing about money comes up at night. No card is made while everything is paused, or while damage or a payment claim is open. While paused or over the daily limit nobody is reported as silent.
+
+**Closing.** By itself when the receipt is verified, no damage is open and all three lines are settled. By hand at any time after delivery, with a reason; what was unpaid is written in the audit log. Settling for less than was owed is a closing by hand.
+
+**Tools by stage.** The model is offered only the tools it can use at the load's stage. It saves tokens; the gate still checks every call.
+
+| Rule | Test (`tests/integration/test_delivery.py`) |
+|---|---|
+| Any doubt goes to the broker | `test_any_doubt_goes_to_the_broker`, `test_without_a_reader_the_broker_looks_at_it` |
+| Words never verify | `test_words_never_verify_a_receipt`, `test_a_receipt_sent_by_the_shipper_is_not_used` |
+| Damage blocks | `test_damage_in_a_message_blocks_a_clean_receipt`, `test_a_clean_photo_after_a_damaged_one_does_not_hide_it` |
+| Nothing is paid on a message's word | `test_a_message_that_says_paid_only_alerts_the_broker`, `test_the_agent_has_no_way_to_touch_money_or_the_receipt` |
+| No price leaks in a reminder | `test_a_reminder_to_the_shipper_waits_for_approval_and_shows_no_other_price` |
+| Few reminders | `test_reminders_are_few_and_spaced`, `test_each_payment_is_reminded_when_due_without_nagging` |
+| A crash changes nothing | `test_a_crash_while_judging_saves_nothing_and_is_done_again` |
+
+## 19. Figures
+
+`GET analytics` counts the broker's own saved loads (`harness/memory/analytics.py`). No model is involved.
+
+- The dates choose loads by the day the enquiry came, Indian time. What is owed, and receipts waiting, are always as they stand now on every load that is not closed.
+- Cancelled loads are counted but left out of money. Transporter cost includes loading charges.
+- Times are the middle value (median). A percentage, a time, a route or a transporter is shown only from 3 loads; otherwise the page says "Not enough loads yet". Each figure says how many loads it is based on.

@@ -1,4 +1,5 @@
 """The stop switch, the daily limit and deletion, on loads that are already booked."""
+from harness.runtime import delivery
 from harness.model.scripted import call, say
 from harness.policy.limits import Limits
 from tests.integration.test_erase import desk, everything
@@ -54,6 +55,7 @@ def test_deleting_a_transporter_also_removes_their_driver_and_truck(make):
         hear(h, text)
     assert h.store.load("L1")["status"] == "DELIVERED"
     assert all(x in everything(h.store) for x in ("Raju", "9886055555", "KA01AB1234"))
+    delivery.close(h, "L1", "Settled by phone")
     desk(h).delete_person("TR_01")
     h.run()
     left = everything(h.store)

@@ -8,13 +8,14 @@ from ..domain.compliance import VEHICLE_CAPACITY_LIMITS_TONNES
 from ..domain.financial import FinancialGuardrail
 from ..domain.schemas import LoadStatus, Quote, VehicleCategory
 from ..domain.sourcing import RFQAgent, VEHICLE_DISPLAY_NAMES, rate_request_text
-from ..domain.stages import BEFORE_SOURCING, IN_PROGRESS, OPEN, SOURCING, move
+from ..domain.stages import AFTER, BEFORE_SOURCING, IN_PROGRESS, OPEN, SOURCING, move
 from ..memory.directory import as_transporter, serves_lane
 from ..memory.trips import for_model
 from ..policy.limits import IST
 from ..memory.history import route_prices, transporter_record
 from ..sensors.leaks import outbound_problems
 from ..sensors.numbers import money_amounts, redact_phones
+from ..sensors.proof import about_payment
 from .registry import Args, Context, Proposal, Tool, ToolError
 
 REQUIRED = ("origin", "destination", "weight_tonnes", "vehicle")
@@ -76,6 +77,8 @@ def other_names(ctx: Context, contact_id: str) -> list[str]:
 def send_automatic(ctx: Context, contact_id: str, text: str) -> dict:
     """Free-text messages sent without approval: checked, limited and held at night."""
     problems = outbound_problems(text, secrets(ctx), other_names(ctx, contact_id))
+    if ctx.store.trip(ctx.load_id) and about_payment(text):
+        problems.append("is about payment, which only the broker may discuss")
     if problems:
         raise ToolError("Message not sent: it " + "; it ".join(problems) + ".")
     last_in = ctx.store.last_inbound(ctx.load_id, contact_id)
@@ -262,7 +265,7 @@ class FollowUp(Text):
 
 
 def follow_up_transporter(ctx: Context, a: FollowUp):
-    need_stage(ctx, SOURCING | IN_PROGRESS, "follow up")
+    need_stage(ctx, SOURCING | IN_PROGRESS | AFTER, "follow up")
     trip = ctx.store.trip(ctx.load_id)
     if trip and trip["transporter_id"] != a.transporter_id:
         raise ToolError(f"This load is booked with {trip['transporter_id']}. Do not write to the others.")
@@ -465,16 +468,16 @@ def do_booking(ctx: Context, card: dict):
 
 TOOLS = [
     Tool("get_load", "Read the current state of this load.", NoArgs, get_load),
-    Tool("record_load_details", "Save details the shipper gave. Only what the message says; leave out the rest.", LoadDetails, record_load_details),
-    Tool("ask_shipper", "Send the shipper a WhatsApp question, e.g. for missing details.", Text, ask_shipper),
-    Tool("find_transporters", "List the broker's verified transporters, best lane match first.", NoArgs, find_transporters),
-    Tool("send_rate_request", "Send the standard rate request to transporters. Needs route, weight and vehicle.", Transporters, send_rate_request),
+    Tool("record_load_details", "Save details the shipper gave. Only what the message says; leave out the rest.", LoadDetails, record_load_details, stages=OPEN),
+    Tool("ask_shipper", "Send the shipper a WhatsApp question, e.g. for missing details.", Text, ask_shipper, stages=OPEN),
+    Tool("find_transporters", "List the broker's verified transporters, best lane match first.", NoArgs, find_transporters, stages=OPEN),
+    Tool("send_rate_request", "Send the standard rate request to transporters. Needs route, weight and vehicle.", Transporters, send_rate_request, stages=OPEN),
     Tool("follow_up_transporter", "Send a WhatsApp message to a transporter already asked for a rate, or carrying the load.", FollowUp, follow_up_transporter),
-    Tool("record_quote", "Save a price a transporter gave. The price must be written in the message.", QuoteArgs, record_quote),
-    Tool("compare_quotes", "Rank open quotes by total cost, with margin.", NoArgs, compare_quotes),
-    Tool("schedule_follow_up", "Wake yourself later, e.g. to chase transporters who are silent.", Timer, schedule_follow_up),
+    Tool("record_quote", "Save a price a transporter gave. The price must be written in the message.", QuoteArgs, record_quote, stages=OPEN),
+    Tool("compare_quotes", "Rank open quotes by total cost, with margin.", NoArgs, compare_quotes, stages=OPEN),
+    Tool("schedule_follow_up", "Wake yourself later, e.g. to chase transporters who are silent.", Timer, schedule_follow_up, stages=OPEN | IN_PROGRESS),
     Tool("escalate_to_broker", "Tell the broker about something you cannot or should not handle.", Reason, escalate_to_broker),
-    Tool("send_counter_offer", "Ask the broker to approve a lower price offer to a transporter.", Counter, propose_counter, send_messages),
-    Tool("send_customer_quote", "Ask the broker to approve sending the shipper a price.", Price, propose_customer_quote, do_customer_quote),
-    Tool("book_transporter", "Ask the broker to approve booking a quote.", Book, propose_booking, do_booking, before=wait_for_prices),
+    Tool("send_counter_offer", "Ask the broker to approve a lower price offer to a transporter.", Counter, propose_counter, send_messages, stages=OPEN),
+    Tool("send_customer_quote", "Ask the broker to approve sending the shipper a price.", Price, propose_customer_quote, do_customer_quote, stages=OPEN),
+    Tool("book_transporter", "Ask the broker to approve booking a quote.", Book, propose_booking, do_booking, before=wait_for_prices, stages=OPEN),
 ]

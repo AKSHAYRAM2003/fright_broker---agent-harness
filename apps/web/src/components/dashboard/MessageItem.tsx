@@ -11,7 +11,7 @@ const STATUS: Record<string, string> = {
 };
 
 /** The original file, so a price read by AI can be checked against what was really sent. */
-export const Original = ({ m }: { m: Message }) =>
+export const Original = ({ m }: { m: Pick<Message, "id" | "name" | "media"> }) =>
   m.media === "image" ? (
     <a href={`/api/media/${m.id}`} target="_blank" rel="noreferrer">
       <img src={`/api/media/${m.id}`} alt={`Photo from ${m.name}`} className="my-1.5 max-h-52 rounded-lg border border-[#e7e5e4]" />
