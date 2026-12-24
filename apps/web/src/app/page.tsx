@@ -42,7 +42,7 @@ const QUESTIONS: [string, React.ReactNode][] = [
   ["Do my shippers and transporters install anything?", "No. They keep writing on WhatsApp as they do now. You approve on a web page that works on your phone."],
   ["What if it reads something wrong?", "It can. That is why the card shows the original message next to the price, and warns you when a price came from a photo or voice note."],
   ["What if the AI stops working?", "The load waits, you are told, and it tries again. Nothing is booked in the meantime."],
-  ["What happens after the booking?", "For now, that part stays with you: vehicle papers, the trip and payments."],
+  ["What happens after the booking?", "It asks the transporter for the vehicle, driver and paper dates, follows the trip, and asks for the delivery receipt. You approve the vehicle and decide on any unclear receipt. It reminds you what is due, but it never moves money: you pay, and you mark it as paid. This is still early testing."],
   [
     "Who sees the messages?",
     <>

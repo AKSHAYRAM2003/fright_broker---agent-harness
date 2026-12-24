@@ -53,7 +53,7 @@ export function SafetyCards({ me }: { me: Me }) {
         <Problem>{error}</Problem>
       </Card>
       <Card title="Delete a person's data">
-        <p className="mb-3 text-[13px] text-[#57534e]">When a shipper or transporter asks you to delete what you hold about them.</p>
+        <p className="mb-3 text-[13px] text-[#57534e]">When a shipper, transporter or driver asks you to delete what you hold about them.</p>
         {me.role === "owner" ? <DeletePerson /> : <p className="text-[13px] text-[#57534e]">Only the owner can do this.</p>}
       </Card>
       <Card title="Pauses and deletions">
@@ -62,7 +62,7 @@ export function SafetyCards({ me }: { me: Me }) {
           {data?.history.map((h) => (
             <li key={h.seq} className="flex flex-wrap justify-between gap-2 py-2 text-[13px]">
               <span>
-                <strong>{h.by}</strong> {h.kind === "sending_paused" ? "paused everything" : h.kind === "sending_resumed" ? "resumed" : `deleted the data of ${h.contact}`}
+                <strong>{h.by}</strong> {h.kind === "sending_paused" ? "paused everything" : h.kind === "sending_resumed" ? "resumed" : h.kind === "driver_deleted" ? "deleted a driver's details" : `deleted the data of ${h.contact}`}
               </span>
               <span className="text-[#57534e]">{when(h.at)}</span>
             </li>
@@ -102,7 +102,7 @@ function DeletePerson() {
         {found.slice(0, 8).map((p) => (
           <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
             <span className="min-w-0 flex-1">
-              <strong>{p.name}</strong> <span className="text-[#57534e]">{p.kind === "shipper" ? "Shipper" : "Transporter"} · {p.phone}</span>
+              <strong>{p.name}</strong> <span className="text-[#57534e]">{ { shipper: "Shipper", transporter: "Transporter", driver: "Driver" }[p.kind] }{p.phone && ` · ${p.phone}`}</span>
               {p.why_not && <span className="block text-[#92400e]">{p.why_not}</span>}
             </span>
             <Button disabled={!!p.why_not || p.deleting} aria-label={`Delete the data of ${p.name}`} onClick={() => setChosen(p)}>
@@ -121,7 +121,7 @@ function DeletePerson() {
 function ConfirmDelete({ person, onDone, onClose }: { person: Person; onDone: () => unknown; onClose: () => void }) {
   const [typed, setTyped] = useState("");
   const { busy, error, run } = useAction(onDone);
-  const end = person.phone.slice(-4);
+  const end = person.phone.slice(-4) || person.name;
   return (
     <Dialog title={`Delete the data of ${person.name}?`} onClose={onClose}>
       <form
@@ -133,14 +133,17 @@ function ConfirmDelete({ person, onDone, onClose }: { person: Person; onDone: ()
       >
         <p className="font-semibold text-[#991b1b]">This cannot be undone.</p>
         <p>
-          <strong>Removed:</strong> their name, number, every message to and from them, photos, voice notes, and what the activity log says about them.
+          <strong>Removed:</strong>{" "}
+          {person.kind === "driver"
+            ? "the driver's name, number, licence date and vehicle number on his trips, photos that show them, and what the activity log says about them."
+            : "their name, number, every message to and from them, photos, voice notes, delivery receipts of their loads, and what the activity log says about them."}
         </p>
         <p>
-          <strong>Kept:</strong> prices, routes and dates of their loads, without their name, and a record that you deleted them today.
+          <strong>Kept:</strong> prices, payments, routes and dates of their loads, without their name, and a record that you deleted them today.
         </p>
         <p>Backups made before now still have their data until newer ones replace them.</p>
-        <Field label={`To go ahead, type the last 4 digits of ${person.phone}`}>
-          <input required inputMode="numeric" autoComplete="off" maxLength={4} value={typed} onChange={(e) => setTyped(e.target.value)} className={inputStyle} />
+        <Field label={`To go ahead, type ${person.phone ? `the last 4 digits of ${person.phone}` : person.name}`}>
+          <input required inputMode={person.phone ? "numeric" : "text"} autoComplete="off" maxLength={end.length} value={typed} onChange={(e) => setTyped(e.target.value)} className={inputStyle} />
         </Field>
         <Problem>{error}</Problem>
         <Button type="submit" kind="main" disabled={busy || typed !== end} className="w-full">

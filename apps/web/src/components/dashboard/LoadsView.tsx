@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ArrowLeft, Search } from "lucide-react";
 import { type Alert, api, type Desk, type LoadDetail, type LoadSummary, route, rupees, stage, useAction, usePoll, when } from "@/lib/api";
 import { ApprovalCard } from "./ApprovalCard";
+import { MoneyCard, ReceiptCard } from "./DeliveryCard";
 import { MessageItem } from "./MessageItem";
 import { TripCard } from "./TripCard";
 import { Badge, Button, Card, Empty, inputStyle, Problem } from "./ui";
@@ -73,7 +74,7 @@ export function LoadsView({
   const [find, setFind] = useState("");
   const [all, setAll] = useState(false);
   const word = find.trim().toLowerCase();
-  const urgent = (l: LoadSummary) => (l.waiting ? 0 : l.held && (l.open || l.in_trip) ? 1 : l.open || l.in_trip ? 2 : 3);
+  const urgent = (l: LoadSummary) => (l.waiting || l.receipt_waiting ? 0 : l.held && l.status !== "CANCELLED" && l.status !== "CLOSED" ? 1 : l.open || l.in_trip ? 2 : l.to_close ? 3 : 4);
   const loads = desk.loads
     .filter((l) => (all || word || l.status !== "CANCELLED") && [l.id, l.shipper, l.origin, l.destination, l.best?.name].join(" ").toLowerCase().includes(word))
     .sort((a, b) => urgent(a) - urgent(b));
@@ -132,7 +133,7 @@ export function LoadsView({
           )}
         </div>
         <div className={`min-w-0 ${selected ? "" : "max-lg:hidden"}`}>
-          {current && <LoadPanel key={current} id={current} onChange={onChange} onBack={() => onSelect(null)} />}
+          {current && <LoadPanel key={current} id={current} practice={desk.agent.practice} onChange={onChange} onBack={() => onSelect(null)} />}
         </div>
       </div>
     </div>
@@ -141,7 +142,7 @@ export function LoadsView({
 
 const DECIDED = { executed: ["Approved", "green"], rejected: ["Rejected", "red"], expired: ["Expired", "grey"], pending: ["Waiting", "red"] } as const;
 
-function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unknown; onBack: () => void }) {
+function LoadPanel({ id, practice, onChange, onBack }: { id: string; practice: boolean; onChange: () => unknown; onBack: () => void }) {
   const { data: load, error, refresh } = usePoll<LoadDetail>(`/loads/${id}`, 2000);
   const changed = () => Promise.all([refresh(), onChange()]);
   const action = useAction(changed);
@@ -174,7 +175,7 @@ function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unkno
             {load.id} · opened {when(load.created_at)}
           </p>
         </div>
-        {(load.open || (load.held && load.in_trip)) && (
+        {(load.open || (load.held && (load.in_trip || load.to_close))) && (
           <div className="flex gap-2">
             {load.held && (
               <Button kind="main" disabled={action.busy} onClick={() => void action.run(() => api(`/loads/${id}/resume`, {}))}>
@@ -196,7 +197,7 @@ function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unkno
       </div>
       {cancelling && <p className="text-[13px] text-[#57534e]">The agent stops and nobody is messaged. This cannot be undone.</p>}
       <Problem>{error || action.error}</Problem>
-      {load.held && (load.open || load.in_trip) && <Problem>Paused: {load.held}</Problem>}
+      {load.held && (load.open || load.in_trip || load.to_close) && <Problem>Paused: {load.held}</Problem>}
 
       {load.approvals.filter((a) => a.status === "pending").map((a) => <ApprovalCard key={a.id} card={a} onChange={changed} />)}
 
@@ -207,6 +208,10 @@ function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unkno
           ))}
         </ul>
       )}
+
+      {load.settlement && ["DELIVERED", "POD_VERIFIED", "CLOSED"].includes(load.status) && <ReceiptCard load={load} about={load.settlement} practice={practice} onChange={changed} />}
+
+      {load.settlement && <MoneyCard load={load} about={load.settlement} onChange={changed} />}
 
       {load.progress && <TripCard load={load} trip={load.progress} onChange={changed} />}
 

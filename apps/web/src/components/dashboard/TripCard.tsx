@@ -12,7 +12,8 @@ const NEXT: Record<string, [string, string]> = {
 };
 
 function Line({ stages, now }: { stages: Progress["stages"]; now: string }) {
-  const at = stages.findIndex((s) => s.name === now);
+  const found = stages.findIndex((s) => s.name === now);
+  const at = found < 0 ? stages.length - 1 : found; // the receipt and the money come after the last stage of the trip
   return (
     <ol className="grid gap-2 sm:grid-cols-5">
       {stages.map((s, i) => (

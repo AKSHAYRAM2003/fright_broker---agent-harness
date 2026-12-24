@@ -39,7 +39,7 @@ def card(store, a: dict) -> dict:
 def desk(h: Harness, agent: dict) -> dict:
     s = h.store
     loads = [summary(s, l) for l in s.rows("SELECT * FROM loads ORDER BY rowid DESC LIMIT 200")]
-    trips = [t["terms"]["margin"] for t in s.rows("SELECT terms FROM trips")]
+    trips = [t["terms"]["margin"] for t in s.rows("SELECT t.terms FROM trips t JOIN loads l ON l.id=t.load_id WHERE l.status!='CANCELLED'")]
     return {"loads": loads, "approvals": [card(s, a) for a in h.pending_approvals()], "alerts": h.alerts(), "agent": agent, "paused": stops.paused(s),
             "totals": {"open": sum(l["open"] for l in loads), "booked": len(trips), "margin": sum(trips)}}
 

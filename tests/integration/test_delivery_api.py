@@ -125,3 +125,11 @@ def test_averages_appear_once_there_are_enough_loads(make, clock):
     f = figures(s, h.limits)
     assert (f["booked"], f["closed"], f["cancelled"], f["margin"], f["margin_pct"]) == (3, 3, 1, 27000, 18.0) and f["to_booking"] == {"loads": 3, "minutes": 180}
     assert f["lanes"]["best"][0] | {"name": ""} == {"name": "", "loads": 3, "revenue": 150000, "margin": 27000} and f["transporters"]["best"][0]["name"] == "Sharma Road Carriers"
+
+
+def test_the_loads_page_and_the_figures_agree_when_a_booking_is_cancelled(asha):
+    asha.post(f"/approvals/{quoted(asha)['id']}/decision", approve=True)
+    assert asha.get("/desk")["totals"]["margin"] == asha.get("/analytics")["margin"] == 6000
+    asha.post("/loads/L1/cancel")
+    assert asha.get("/loads/L1")["status"] == "CANCELLED"
+    assert asha.get("/desk")["totals"] == {"open": 0, "booked": 0, "margin": 0} and asha.get("/analytics")["booked"] == 0

@@ -35,6 +35,8 @@ export type LoadSummary = {
   held: string | null;
   open: boolean;
   in_trip: boolean;
+  to_close: boolean;
+  receipt_waiting: boolean;
   missing: string[];
   asked: number;
   quotes_open: number;
@@ -46,7 +48,7 @@ export type LoadSummary = {
 export type Approval = {
   id: string;
   load_id: string;
-  tool: "book_transporter" | "send_counter_offer" | "send_customer_quote" | "assign_driver";
+  tool: "book_transporter" | "send_counter_offer" | "send_customer_quote" | "assign_driver" | "remind_shipper";
   status: "pending" | "executed" | "rejected" | "expired";
   note: string | null;
   decided_by: string | null;
@@ -70,6 +72,7 @@ export type Approval = {
     driver_phone?: string;
     papers?: Record<string, string>;
     expected_delivery?: string | null;
+    due?: string;
     messages: { to: string; name: string; text: string }[];
   };
 };
@@ -83,10 +86,10 @@ export type SafetyState = {
   used: { tokens: number; cost: number };
   limit: { tokens: number; cost: number };
   limit_reached: boolean;
-  history: { seq: number; at: string; by: string | null; kind: "sending_paused" | "sending_resumed" | "person_deleted"; contact: string | null }[];
+  history: { seq: number; at: string; by: string | null; kind: "sending_paused" | "sending_resumed" | "person_deleted" | "driver_deleted"; contact: string | null }[];
 };
 
-export type Person = { id: string; kind: "shipper" | "transporter"; name: string; phone: string; deleting: boolean; why_not: string | null };
+export type Person = { id: string; kind: "shipper" | "transporter" | "driver"; name: string; phone: string; deleting: boolean; why_not: string | null };
 
 export type Desk = {
   loads: LoadSummary[];
@@ -107,6 +110,60 @@ export type Progress = {
   ask_at: string | null;
 };
 
+type Seen = { id: string; text: string; at: string; name: string; has_file: number };
+
+export type Proof = {
+  message_id: string;
+  status: "review" | "verified" | "accepted" | "refused" | "replaced";
+  problems: string[];
+  read: string[];
+  note: string | null;
+  decided_by: string | null;
+  message: Seen;
+};
+
+export type MoneyLine = {
+  line: "advance" | "balance" | "shipper";
+  label: string;
+  rule: string;
+  owed: number;
+  paid: number;
+  left: number;
+  due_at: string | null;
+  status: "paid" | "due" | "not_due";
+  entries: { id: string; amount: number; paid_on: string; note: string | null; above_owed: boolean; entered_by: string; removed_by: string | null; removed_at: string | null; removed_why: string | null }[];
+};
+
+/** The receipt, what is owed and paid, and closing. Paid means that a person here said so. */
+export type Settlement = {
+  proofs: Proof[];
+  damage: { message_id: string; note: string | null; decided_at: string | null; message: Seen }[];
+  money: MoneyLine[];
+  tds: number;
+  can_close: boolean;
+  closed: { at: string; by: string | null; by_hand: boolean; note: string | null; unpaid: Record<string, number> } | null;
+};
+
+export type Group = { best: { name: string; loads: number; revenue: number; margin: number }[]; too_few: number };
+
+export type Figures = {
+  enough: number;
+  loads: number;
+  stages: { status: string; loads: number }[];
+  booked: number;
+  closed: number;
+  cancelled: number;
+  revenue: number;
+  cost: number;
+  margin: number;
+  margin_pct: number | null;
+  first_price: { loads: number; minutes: number | null };
+  to_booking: { loads: number; minutes: number | null };
+  lanes: Group;
+  transporters: Group;
+  now: Record<"shippers" | "transporters", { due: number; later: number; loads: number }> & { receipt_missing: number; receipt_to_decide: number };
+};
+
 export type LoadDetail = LoadSummary & {
   usage: { calls: number; tokens: number; cost: number };
   messages: Message[];
@@ -115,6 +172,7 @@ export type LoadDetail = LoadSummary & {
   alerts: Alert[];
   trip: { id: string; name: string; amount: number; customer_rate: number; margin: number } | null;
   progress: Progress | null;
+  settlement: Settlement | null;
   events: { seq: number; kind: string; at: string; by: string | null; text: string }[];
 };
 
@@ -233,6 +291,9 @@ export const when = (iso: string) =>
 
 export const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 
+/** Today in India, as a form wants it. */
+export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
 export const route = (l: { origin: string | null; destination: string | null }) => `${l.origin ?? "Pickup?"} → ${l.destination ?? "Delivery?"}`;
 
 export type Tone = "red" | "amber" | "green" | "blue" | "grey";
@@ -243,18 +304,20 @@ export const STAGES: Record<string, string> = {
   LOADING_COMPLETED: "Loaded",
   IN_TRANSIT: "On the way",
   DELIVERED: "Delivered",
+  POD_VERIFIED: "Receipt verified",
+  CLOSED: "Closed",
 };
 
 export function stage(l: LoadSummary): { label: string; tone: Tone } {
   if (l.status === "CANCELLED") return { label: "Cancelled", tone: "grey" };
   if (l.held) return { label: "Paused", tone: "red" };
-  if (l.waiting) return { label: "Needs you", tone: "red" };
+  if (l.waiting || l.receipt_waiting) return { label: "Needs you", tone: "red" };
   const known: Record<string, { label: string; tone: Tone }> = {
     INQUIRY_RECEIVED: { label: "New enquiry", tone: "blue" },
     INQUIRY_INCOMPLETE: { label: "Details missing", tone: "amber" },
     RFQ_DISPATCHED: { label: "Waiting for prices", tone: "blue" },
     QUOTES_RECEIVED: { label: "Prices in", tone: "blue" },
   };
-  if (STAGES[l.status]) return { label: STAGES[l.status], tone: "green" };
+  if (STAGES[l.status]) return { label: STAGES[l.status], tone: l.status === "CLOSED" ? "grey" : "green" };
   return known[l.status] ?? { label: l.status.replaceAll("_", " ").toLowerCase(), tone: "grey" };
 }

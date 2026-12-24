@@ -56,7 +56,7 @@ export default function PrivacyPage() {
         </div>
 
         <Part title="You may be talking to an AI">
-          <p>An AI assistant reads your messages and writes many of the replies. A person must approve a booking, a counter-offer or a price quoted to a customer before it is sent.</p>
+          <p>An AI assistant reads your messages and writes many of the replies. A person must approve a booking, a counter-offer, a price quoted to a customer or a payment reminder before it is sent.</p>
         </Part>
 
         <Part title="What we collect">
@@ -64,7 +64,7 @@ export default function PrivacyPage() {
             rows={[
               ["Contact details", "your WhatsApp phone number, and your name or business name."],
               ["Messages", "the text, photos and voice notes you send us, our replies, and when they were sent."],
-              ["Load details", "pickup and delivery places, dates, goods, weight, truck type, prices and bookings."],
+              ["Load details", "pickup and delivery places, dates, goods, weight, truck type, prices and bookings; for a booked load also the vehicle number, the driver's name, phone number and paper dates, the delivery receipt, and what was marked as paid."],
               ["Records of activity", "what the assistant did and what a person approved or rejected."],
             ]}
           />
@@ -103,7 +103,7 @@ export default function PrivacyPage() {
         </Part>
 
         <Part id="delete" title="Your choices, and how to delete your data">
-          <p>You can ask us to show, correct or delete the information we hold about you, or withdraw your consent. You can also raise a complaint.</p>
+          <p>You can ask us to show, correct or delete the information we hold about you, or withdraw your consent. You can also raise a complaint. If you are part of a load that is still open, we finish or close it first. Drivers can ask too: we remove their name, phone number, licence date and vehicle number once their trip is over.</p>
           {CONTACT_EMAIL ? (
             <p>
               Email <Email /> from any address and include the WhatsApp number you used. We may send a message to that number to confirm it is yours. We handle these requests by hand and will reply within 30 days.
