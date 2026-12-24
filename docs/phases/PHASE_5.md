@@ -72,7 +72,7 @@ The goal is a clean delivery that can close within 2 hours of the receipt arrivi
 |---|---|---|
 | **Two looks at the clock were compared for being equal** (also in phase 4) | With a real clock, trip check-ins and payment reminders were **never sent**. Tests passed because their clock stood still | One look. The test clock now moves on every look; the old trip code fails 10 tests with it |
 | "Damage / shortage, if any: NIL" was read as damage | Clean receipts went to the broker for nothing | The comma is understood |
-| **A receipt with "2 bags lost" or "received under protest" was verified** | The check looked for a list of bad words, and 37 of 42 tested remarks were missed | Turned round: a remark must be made only of harmless words, or the broker looks. The reader must also say when there is no remark |
+| **A receipt with "2 bags lost" or "received under protest" was verified** | The check looked for a list of bad words, and 37 of 45 tested remarks were missed | Turned round: a remark must be made only of harmless words, or the broker looks. The reader must also say when there is no remark |
 | **A new message removed the driver card for up to 12 hours** (also in phase 4) | The broker had nothing to approve, although every detail was there | The agent is woken after 5 minutes |
 | The Loads page counted cancelled bookings as margin | Too high a figure | Left out |
 

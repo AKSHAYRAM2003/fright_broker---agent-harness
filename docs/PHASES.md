@@ -125,6 +125,8 @@ Listens on this machine only until hosting is ready (3A).
 
 ## Phase 5: Delivery and money (L)
 
+**Status:** built and passing offline; no real model has read a receipt, and the 2 hours are not measured. Details in [PHASE_5](phases/PHASE_5.md).
+
 - Read delivery-proof photos; unclear or damaged ones go to the broker
 - Reminders for advance, balance and shipper payment
 - Real analytics from finished loads
