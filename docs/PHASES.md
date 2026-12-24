@@ -8,12 +8,12 @@ A phase is finished only when its **done when** line is true. Size is relative: 
 
 | Works today | Missing |
 |---|---|
-| Agent runs a load from enquiry to booking | No real AI model has run it |
-| Voice notes, photos, memory, model routing, MCP tools ([phase 1](phases/PHASE_1.md)) | Not measured on real models or real recordings |
-| Approvals, limits, crash recovery, audit log | Runs on one computer only |
+| Agent runs a load from enquiry to delivered ([phase 4](phases/PHASE_4.md)) | A free AI model passed 18 of the 19 loads up to booking, once. Trips are not proven on a real model |
+| Voice notes, photos, memory, model routing, MCP tools ([phase 1](phases/PHASE_1.md)) | Voice notes and languages not measured on real models |
+| Approvals, limits, crash recovery, audit log, stop switch, daily AI limit, backups, data deletion, invites ([phase 3A](phases/PHASE_3A.md)) | Runs on one computer only; backups are started by hand |
 | Live dashboard, API, background worker, sign-in ([phase 2](phases/PHASE_2.md)) | Not used with a real model or real WhatsApp |
-| Simulated WhatsApp; real WhatsApp code for test numbers | Not tried with a Meta account; no templates |
-| 334 tests, 19 scenarios, 28 language and price cases, 10 media cases | The workflow that runs them on every push has not run yet |
+| Simulated WhatsApp; real WhatsApp code for test numbers | Connected to a Meta test number, but no real message has arrived yet; no templates |
+| 632 tests, 26 scenarios, 28 language and price cases, 10 media cases | The workflow that runs them on every push has not run yet |
 
 ## Order
 
@@ -28,7 +28,7 @@ Phases 1 and 2 do not depend on each other. Phase 1 needs a working AI key.
 
 ## Phase 1: Prove the AI (M)
 
-**Status:** built and passing offline. **Not finished:** the real-model runs are waiting for a working key. Details in [PHASE_1](phases/PHASE_1.md).
+**Status:** built and passing offline. **Not finished:** on 24 December 2026 the free DeepSeek model passed 18 of the 19 loads up to booking in one round; the voice note failed. The 7 trip loads stalled when the free daily allowance ran out, so they do not count yet. Details in [PHASE_1](phases/PHASE_1.md).
 
 **Goal:** know which model is good enough, and what a load costs.
 
@@ -41,7 +41,7 @@ Phases 1 and 2 do not depend on each other. Phase 1 needs a working AI key.
 - Turn each failure into a better check, tool message or instruction
 
 **Needs from you:** an OpenRouter or Experiential Labs key in `.env`, and approval of the cost estimate.
-**Done when:** one model passes all 19 scenarios in 5 runs in a row, and no wrong value is saved in the language and media cases.
+**Done when:** one model passes all 26 scenarios in 5 runs in a row, and no wrong value is saved in the language and media cases.
 
 ## Phase 2: Connect the dashboard
 
@@ -86,11 +86,13 @@ Listens on this machine only until hosting is ready (3A).
 
 ### 3A. Ready for real data (M)
 
+**Status:** the parts that need no hosting are built. Details in [PHASE_3A](phases/PHASE_3A.md).
+
 - Postgres with broker separation enforced by the database
-- Encrypted contact details, backups, a tested restore
-- Hosting, error alerts, a daily cost limit
-- A stop switch that pauses all sending
-- Close open sign-up; password reset by email; update Next.js
+- ✅ Backups with a tested restore, a daily AI limit, a stop switch
+- ✅ Deleting one person's data, sign-up by invite only, Next.js 16.5.3
+- Encrypted contact details, automatic backups on another disk
+- Hosting, error alerts, password reset by email
 
 ### 3B. WhatsApp (M)
 
@@ -108,14 +110,16 @@ Listens on this machine only until hosting is ready (3A).
 
 **Done when:** 50 real loads with no wrong price and no duplicate booking.
 
-**Before any public launch:** replace the landing page content copied from happyrobot.ai.
+✅ The landing page copied from happyrobot.ai is replaced.
 
 ## Phase 4: After booking (L)
 
-- Collect vehicle number, papers and driver details over WhatsApp
-- Block a driver whose papers have expired
-- Trip updates: loaded, on the way, delivered
-- Alert the broker when a truck is late or stopped too long
+**Status:** built and passing offline; not proven on a real model. Details in [PHASE_4](phases/PHASE_4.md).
+
+- ✅ Collect vehicle number, papers and driver details over WhatsApp
+- ✅ Block a driver whose papers have expired
+- ✅ Trip updates: loaded, on the way, delivered
+- ✅ Alert the broker when a truck is late or silent
 
 **Done when:** no driver can be assigned on expired papers, and every pilot trip shows its current stage.
 
