@@ -127,8 +127,8 @@ export function AnalyticsView() {
                 <Figure label="Shippers pay" value={rupees(f.revenue)} from={`From ${loads(f.booked)} booked`} />
                 <Figure label="Transporters cost" value={rupees(f.cost)} from={`From ${loads(f.booked)} booked`} />
                 <Figure label="Margin" value={rupees(f.margin)} from={f.margin_pct === null ? `Percent needs ${f.enough} booked loads` : `${f.margin_pct}% of what shippers pay`} />
-                <Figure label="Enquiry to first price" value={f.first_price.minutes === null ? null : time(f.first_price.minutes)} from={`Middle value of ${loads(f.first_price.loads)}`} />
-                <Figure label="Enquiry to booking" value={f.to_booking.minutes === null ? null : time(f.to_booking.minutes)} from={`Middle value of ${loads(f.to_booking.loads)}`} />
+                <Figure label="Enquiry to first price" value={f.first_price.minutes === null ? null : time(f.first_price.minutes)} from={`${f.first_price.minutes === null ? `Needs ${f.enough}, has` : "Middle value of"} ${loads(f.first_price.loads)}`} />
+                <Figure label="Enquiry to booking" value={f.to_booking.minutes === null ? null : time(f.to_booking.minutes)} from={`${f.to_booking.minutes === null ? `Needs ${f.enough}, has` : "Middle value of"} ${loads(f.to_booking.loads)}`} />
               </Grid>
               <Card title="Loads by stage">
                 <Stages stages={f.stages} />
