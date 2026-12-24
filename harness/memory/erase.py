@@ -12,7 +12,7 @@ import re
 from typing import Optional
 
 from ..domain.schemas import LoadStatus
-from ..domain.stages import OPEN
+from ..domain.stages import AFTER, OPEN
 from ..sensors.lexicon import VERNACULAR_DIGITS_MAP
 
 SCHEMA = """
@@ -24,13 +24,13 @@ CLEANED = {"contacts", "loads", "messages", "media", "approvals", "trips", "wake
 NOT_PERSONAL = {"counters", "quotes", "model_calls", "pauses", "deletions"}
 
 GONE, NAME = "[deleted]", "Deleted person"
-ON_THE_WAY = {s.value for s in (LoadStatus.BOOKED, LoadStatus.DRIVER_ASSIGNED, LoadStatus.LOADING_COMPLETED, LoadStatus.IN_TRANSIT)}
+ON_THE_WAY = {s.value for s in (LoadStatus.BOOKED, LoadStatus.DRIVER_ASSIGNED, LoadStatus.LOADING_COMPLETED, LoadStatus.IN_TRANSIT)} | AFTER  # not closed yet: a receipt or money may still be open
 ID = re.compile(r"\b(?:SH_|TR_|M|Q|AP)\d+\b")
 CONTACT = re.compile(r"(?:SH|TR)_\d+")
 WHO = ("sender", "to", "transporter_id", "contact_id")  # says whom a record, or a part of one, is about
 # In a record about the person, text under any other name is removed. So a kind of record added later is cleaned too, not missed.
 KEEP = {"message_id", "approval_id", "quote_id", "note_id", "transporter_id", "shipper_id", "contact_id", "sender", "to", "from", "tool", "alert", "media", "message_kind",
-        "kind", "send_after", "vehicle", "origin", "destination", "material", "pickup", "rate_basis"}
+        "kind", "send_after", "vehicle", "origin", "destination", "material", "pickup", "rate_basis", "line", "paid_on"}
 STAFF = {"by", "by_id"}  # who on the broker's team did it: the record would be worthless without this
 
 log = logging.getLogger("harness.erase")
@@ -94,15 +94,22 @@ def why_not(store, contact_id: str) -> Optional[str]:
             return f"They are part of load {load['id']}, which is still open. Finish or cancel it first."
         trip = store.trip(load["id"])
         if load["status"] in ON_THE_WAY and contact_id in (load["shipper_id"], trip and trip["transporter_id"]):
-            return f"The trip for load {load['id']} is not finished. Wait until it is delivered, or cancel it."
+            return (f"The trip for load {load['id']} is delivered, but its receipt or payments are still open. Close the load first; you can do that by hand with a reason." if load["status"] in AFTER else
+                    f"The trip for load {load['id']} is not finished. Wait until it is delivered, or cancel it.")
     return None
 
 
 def people(store) -> list[dict]:
     """Everyone the broker has data about, and whether they can be deleted now."""
+    from . import erase_driver
     waiting = {d["contact_id"] for d in store.rows("SELECT contact_id FROM deletions WHERE status='waiting'")}
     return [{"id": c["id"], "kind": c["kind"], "name": c["business_name"] or c["contact_name"] or "No name", "phone": c["phone"], "deleting": c["id"] in waiting,
-             "why_not": why_not(store, c["id"])} for c in store.rows("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY rowid DESC")]
+             "why_not": why_not(store, c["id"])} for c in store.rows("SELECT * FROM contacts WHERE deleted_at IS NULL ORDER BY rowid DESC")] + erase_driver.people(store)
+
+
+def exists(store, id_: str) -> bool:
+    from . import erase_driver
+    return erase_driver.exists(store, id_) or bool(store.row("SELECT 1 FROM contacts WHERE id=? AND deleted_at IS NULL", id_))
 
 
 def request(store, contact_id: str):
@@ -110,23 +117,30 @@ def request(store, contact_id: str):
     if who and who.get("role") != "owner":
         raise PermissionError("Only the owner can delete a person's data.")
     with store.tx():
-        if not store.row("SELECT 1 FROM contacts WHERE id=? AND deleted_at IS NULL", contact_id):
+        if not exists(store, contact_id):
             raise ValueError("There is no such person.")
-        if reason := why_not(store, contact_id):
+        if reason := _rules(contact_id)[0](store, contact_id):
             raise ValueError(reason)
         if not store.row("SELECT 1 FROM deletions WHERE contact_id=? AND status='waiting'", contact_id):
             store.insert("deletions", contact_id=contact_id, asked_by=who["name"] if who else "the terminal", asked_by_id=who and who["id"], asked_at=store.now())
 
 
 # --- doing it, in the worker ------------------------------------------------
+def _rules(id_: str):
+    """(why not, how) for a contact or for a driver."""
+    from . import erase_driver
+    return (erase_driver.why_not, erase_driver.erase_driver) if id_.startswith(erase_driver.PREFIX) else (why_not, _erase)
+
+
 def process(store):
     """Carries out what was asked for. One that fails changes nothing, and the broker is told."""
     for d in store.rows("SELECT * FROM deletions WHERE status='waiting' ORDER BY seq"):
         try:
             with store.tx():
-                reason = why_not(store, d["contact_id"])  # something may have started since
+                refused, carry_out = _rules(d["contact_id"])
+                reason = refused(store, d["contact_id"])  # something may have started since
                 if not reason:
-                    _erase(store, d)
+                    carry_out(store, d)
                     continue
         except Exception as e:
             log.error("deleting %s failed: %s", d["contact_id"], type(e).__name__)  # no details: they could hold the person's data
@@ -195,6 +209,15 @@ def _erase(store, d: dict):
     for m in store.rows("SELECT d.message_id, d.load_id, d.caption, d.readings FROM media d JOIN messages m ON m.id=d.message_id WHERE m.contact_id!=?", me["id"]):
         near = m["load_id"] in loads
         _change(store, "media", "message_id", m, caption=find.scrub(m["caption"], near), readings=[find.scrub(r, near) for r in m["readings"]])
+    for load_id in loads:  # a receipt shows names, stamps and signatures that cannot be taken out of a picture. That it was accepted, when and by whom stays
+        store.db.execute("UPDATE media SET content=X'', caption='', readings='[]' WHERE message_id IN (SELECT message_id FROM proofs WHERE load_id=?)", (load_id,))
+        store.db.execute("UPDATE messages SET text=? WHERE id IN (SELECT message_id FROM proofs WHERE load_id=?)", (GONE, load_id))
+    for p in store.rows("SELECT * FROM proofs"):
+        _change(store, "proofs", "message_id", p, **{k: clean(p[k], p["load_id"]) for k in ("problems", "note")})
+    for n in store.rows("SELECT rowid AS seq, load_id, note FROM damage_notes"):
+        store.db.execute("UPDATE damage_notes SET note=? WHERE rowid=?", (clean(n["note"], n["load_id"]), n["seq"]))
+    for p in store.rows("SELECT * FROM payments"):
+        _change(store, "payments", "id", p, **{k: clean(p[k], p["load_id"]) for k in ("note", "removed_why")})
     store.db.execute("DELETE FROM media WHERE message_id IN (SELECT id FROM messages WHERE contact_id=?)", (me["id"],))
     # WhatsApp's own message id has the phone number inside it.
     store.db.execute("UPDATE messages SET text=?, external_id=NULL, status=CASE status WHEN 'queued' THEN 'cancelled' ELSE status END WHERE contact_id=?", (GONE, me["id"]))

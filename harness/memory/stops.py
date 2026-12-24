@@ -14,7 +14,7 @@ CREATE INDEX IF NOT EXISTS events_by_kind ON events(kind);
 """
 # Part of the same statement that claims a message, so a pause can never fall between looking and sending.
 NOT_PAUSED = "NOT EXISTS (SELECT 1 FROM pauses WHERE ended_at IS NULL)"
-HISTORY = ("sending_paused", "sending_resumed", "person_deleted")
+HISTORY = ("sending_paused", "sending_resumed", "person_deleted", "driver_deleted")
 
 
 def paused(store) -> Optional[dict]:

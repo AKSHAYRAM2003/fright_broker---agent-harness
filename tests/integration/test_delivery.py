@@ -1,15 +1,17 @@
 """From delivered to closed: no bad receipt is verified, nothing is paid on a message's word, and nothing is forgotten."""
 import json
+import sqlite3
 
 import pytest
 
-from harness.memory import money, proofs
+from harness.memory import erase, money, proofs
 from harness.model.base import Media, ModelError
 from harness.model.scripted import call, say
 from harness.policy.approvals import ApprovalError
 from harness.policy.limits import Limits
-from harness.runtime import delivery
+from harness.runtime import delivery, trips
 from tests.conftest import SHARMA, SHIPPER
+from tests.integration.test_erase import desk, everything, raw_bytes
 from tests.integration.test_trips import PHOTO, alerts, assigned, hear, last, later, stage, status
 from tests.unit.test_proof_words import CLEAN
 
@@ -255,7 +257,6 @@ def test_while_paused_nobody_is_called_silent_about_the_receipt(make, clock):
 
 
 def test_a_load_moved_to_delivered_by_hand_is_asked_about_at_once(make, clock):
-    from harness.runtime import trips
     h = assigned(make, say("w"))
     clock.forward(days=1)
     trips.set_stage(h, "L1", "delivered")
@@ -517,3 +518,71 @@ def test_stages_offer_the_model_only_the_tools_it_can_use(make):
     assert "book_transporter" in names("QUOTES_RECEIVED") and "assign_driver" not in names("QUOTES_RECEIVED")
     assert "assign_driver" in names("BOOKED") and "record_quote" not in names("BOOKED")
     assert names("DELIVERED") == {"get_load", "follow_up_transporter", "escalate_to_broker"}
+
+
+# --- deleting people ---------------------------------------------------------------------------------
+@pytest.mark.parametrize("who,gone", [("SH_1", ("Meera", "9000011111")), ("TR_01", ("Sharma", "9845012345", "Raju", "9886055555", "KA01AB1234", "cash to"))])
+def test_deleting_a_person_cleans_receipts_and_notes_but_keeps_the_figures(make, clock, who, gone):
+    h = delivered(make, clock)
+    h.store.update("contacts", "id", "SH_1", contact_name="Meera Textiles")
+    h = closed_from(h)
+    assert "PICTURE-OF-RECEIPT" in everything(h.store)
+    h.delete_person(who)
+    left = everything(h.store)
+    assert not [g for g in (*gone, "PICTURE-OF-RECEIPT") if g in left]
+    assert [p["amount"] for p in h.store.rows("SELECT * FROM payments")] == [52000, 32200] and h.store.trip("L1")["amount"] == 46000
+    assert proofs.all_proofs(h.store, "L1")[0]["status"] == "verified"
+
+
+def closed_from(h):
+    photo(h, *[CLEAN.replace("NIL", "NIL\nDriver Raju, 98860 55555\nConsignor Meera Textiles")] * 2, content=b"PICTURE-OF-RECEIPT")
+    assert status(h) == "POD_VERIFIED"
+    pay(h, "shipper", 52000, note="from Meera")
+    pay(h, "advance", 32200, note="cash to Raju")
+    delivery.close(h, "L1", "Meera settled the rest with Sharma")
+    return h
+
+
+def driver_id(h):
+    return next(p["id"] for p in erase.people(h.store) if p["kind"] == "driver")
+
+
+def test_a_driver_can_be_deleted_alone(make, clock):
+    h = closed_from(delivered(make, clock))
+    h.receive("+919000022222", "Raju from Pune needs a truck. Not the driver 98860-55555")
+    h.receive("+919000033333", "I am Raju Traders")
+    before = {t: len(h.store.rows(f"SELECT * FROM {t}")) for t in ("events", "messages", "approvals", "payments", "proofs")}
+    id_ = driver_id(h)
+    assert "98860" not in id_ and "Raju" not in id_
+    desk(h).delete_person(id_)
+    h.run()
+    left = everything(h.store)
+    for gone in ("9886055555", "98860 55555", "98860-55555", "driver Raju", "cash to Raju", "KA01AB1234", "KA 01 AB 1234", "PICTURE-OF-RECEIPT", "30 Jul 2030", "2030-07-30"):
+        assert gone not in left, gone
+    assert not [x for x in (b"9886055555", b"98860 55555", b"PICTURE-OF-RECEIPT") if x in raw_bytes(h)] and "I am Raju Traders" in left  # another Raju is somebody else
+    assert "15 Apr 2027" in left and "Ramesh Sharma" in left and h.store.trip("L1")["amount"] == 46000
+    assert all(len(h.store.rows(f"SELECT * FROM {t}")) >= n for t, n in before.items())
+    e = h.store.row("SELECT * FROM events WHERE kind='driver_deleted'")["data"]
+    assert e["by"] == "Asha" and e["contact_id"] == id_
+    assert not [p for p in erase.people(h.store) if p["kind"] == "driver"]
+    with pytest.raises(sqlite3.IntegrityError):
+        h.store.db.execute("UPDATE events SET kind='x'")
+
+
+def test_a_driver_on_the_road_cannot_be_deleted(make):
+    h = assigned(make, say("w"))
+    before = everything(h.store)
+    with pytest.raises(ValueError, match="still on its way"):
+        h.delete_person(driver_id(h))
+    assert everything(h.store) == before
+    with pytest.raises(PermissionError):
+        desk(h, {"id": "U2", "name": "Dev", "role": "dispatcher"}).delete_person("driver:L1")
+    with pytest.raises(ValueError):
+        h.delete_person("driver:L9")
+
+
+def test_a_receipt_after_the_driver_was_deleted_goes_to_the_broker(make, clock):
+    h = delivered(make, clock)
+    h.delete_person(driver_id(h))
+    clean(h)
+    assert status(h) == "DELIVERED" and review(h)
