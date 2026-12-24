@@ -78,7 +78,7 @@ def _listen(s, load_id: str) -> None:
 
 
 def _once(s, load_id: str, kind: str, reason: str):
-    if not s.row("SELECT 1 FROM alerts WHERE load_id=? AND kind=? AND reason=?", load_id, kind, reason):
+    if not s.row("SELECT 1 FROM alerts WHERE load_id=? AND kind=? AND reason=seal(?)", load_id, kind, reason):
         s.alert(load_id, kind, reason)
 
 
@@ -179,7 +179,7 @@ def accept(h, load_id: str, message_id: Optional[str], note: str, damage_seen: l
             raise ValueError("There is nothing to decide on this load.")
         if set(damaged) - set(damage_seen) or (load["status"] == DELIVERED and message_id != waiting[-1]["message_id"]):
             raise ValueError("Something new has arrived. Look at it first.")
-        s.db.execute("UPDATE damage_notes SET note=?, decided_by=?, decided_at=? WHERE load_id=? AND decided_at IS NULL", (note, _by(s), s.now(), load_id))
+        s.db.execute("UPDATE damage_notes SET note=seal(?), decided_by=?, decided_at=? WHERE load_id=? AND decided_at IS NULL", (note, _by(s), s.now(), load_id))
         if load["status"] == DELIVERED:
             for p in waiting:
                 s.update("proofs", "message_id", p["message_id"], status="accepted" if p["message_id"] == message_id else "replaced", note=note, decided_by=_by(s), decided_at=s.now())
@@ -265,12 +265,12 @@ def _close(h, load_id: str, **how) -> None:
 # --- reminders ------------------------------------------------------------------------------------
 def _nudge(s, load_id: str, kind: str, reason: Optional[str], again: int) -> None:
     """Keeps one alert open while something is due. One the broker closed comes back after `again` hours; one that no longer holds goes away."""
-    if s.row("SELECT 1 FROM alerts WHERE load_id=? AND kind=? AND status='open' AND reason IS ?", load_id, kind, reason):
+    if s.row("SELECT 1 FROM alerts WHERE load_id=? AND kind=? AND status='open' AND reason IS seal(?)", load_id, kind, reason):
         return
     _resolve(s, load_id, kind)
     if not reason:
         return
-    closed = s.row("SELECT MAX(created_at) AS at FROM events WHERE load_id=? AND kind='alert_closed' AND json_extract(data,'$.alert')=? AND json_extract(data,'$.reason')=?", load_id, kind, reason)["at"]
+    closed = s.row("SELECT MAX(created_at) AS at FROM events WHERE load_id=? AND kind='alert_closed' AND json_extract(unseal(data),'$.alert')=? AND json_extract(unseal(data),'$.reason')=?", load_id, kind, reason)["at"]
     if not closed or s.clock() - datetime.fromisoformat(closed) >= timedelta(hours=again):
         s.alert(load_id, kind, reason)
 
@@ -300,7 +300,7 @@ def view(h, load: dict) -> Optional[dict]:
     s = h.store
     if not s.trip(load["id"]) or load["status"] not in HAS_TRIP:
         return None
-    about = lambda i: s.row("SELECT m.id, m.text, m.created_at AS at, COALESCE(c.business_name, c.contact_name, 'Shipper') AS name, d.kind AS media, length(d.content)>0 AS has_file "
+    about = lambda i: s.row("SELECT m.id, m.text, m.created_at AS at, unseal(COALESCE(c.business_name, c.contact_name, 'Shipper')) AS name, d.kind AS media, length(d.content)>0 AS has_file "
                             "FROM messages m JOIN contacts c ON c.id=m.contact_id LEFT JOIN media d ON d.message_id=m.id WHERE m.id=?", i)
     closed = load["status"] == CLOSED and s.row("SELECT data, created_at FROM events WHERE load_id=? AND kind='load_closed' ORDER BY seq DESC", load["id"])
     return {"proofs": [{**p, "problems": list(p["problems"].values()), "message": about(p["message_id"]), "read": (s.media(p["message_id"]) or {}).get("readings", [])}

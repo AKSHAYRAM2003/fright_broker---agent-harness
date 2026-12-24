@@ -21,6 +21,10 @@ jobs:
         with:
           enable-cache: true
       - run: uv run --locked pytest -q
+      # Again, with every broker's file encrypted.
+      - run: uv run --locked pytest -q --ignore tests/integration/test_vault.py
+        env:
+          TEST_ENCRYPTED: "1"
       # Offline and free: a scripted agent, no keys.
       - run: uv run --locked python evals/run_scenarios.py
       - run: uv run --locked python evals/run_language.py

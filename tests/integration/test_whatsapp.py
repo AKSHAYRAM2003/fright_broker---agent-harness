@@ -283,9 +283,9 @@ def test_reply_to_a_message_finds_its_load(make, channel):
     deliver(h, msg(other, FULL, id="in5"))
     assert [m["load_id"] for m in h.store.rows("SELECT * FROM messages WHERE direction='out' ORDER BY seq")] == ["L1", "L2"]
     deliver(h, msg(SHARMA, "46000", id="in6"))
-    assert h.store.row("SELECT * FROM messages WHERE external_id='in6'")["load_id"] is None
+    assert h.store.row("SELECT * FROM messages WHERE external_id=seal('in6')")["load_id"] is None
     deliver(h, msg(SHARMA, "46000", id="in7", context={"id": "wamid.2"}))
-    assert h.store.row("SELECT * FROM messages WHERE external_id='in7'")["load_id"] == "L2"
+    assert h.store.row("SELECT * FROM messages WHERE external_id=seal('in7')")["load_id"] == "L2"
 
 
 # --- setup --------------------------------------------------------------

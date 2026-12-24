@@ -20,6 +20,7 @@ from .channels import whatsapp
 from .cli import command, show
 from .memory.lock import AlreadyRunning, only_one
 from .memory.store import Store
+from .memory.vault import VaultError, from_env
 from .model.router import router_from_env
 from .runtime import inbox
 from .runtime.harness import Harness
@@ -34,7 +35,7 @@ HELP = """  transporter +919800000000 BLR-BHW,BLR-PUN Name of business     add o
   delete-person SH_1         remove someone's data for good, when they ask; also takes a phone number"""
 
 
-def webhook(port: int, db, secret: str, verify_token: str) -> ThreadingHTTPServer:
+def webhook(port: int, db, secret: str, verify_token: str, vault=None) -> ThreadingHTTPServer:
     """Checks and saves what Meta posts. It answers only after saving, so Meta sends again whatever we could not keep."""
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
@@ -64,7 +65,7 @@ def webhook(port: int, db, secret: str, verify_token: str) -> ThreadingHTTPServe
             if not whatsapp.signed(raw, self.headers.get("X-Hub-Signature-256"), secret):
                 return self.reply(401)
             try:
-                store = Store(db, lambda: datetime.now(timezone.utc))
+                store = Store(db, lambda: datetime.now(timezone.utc), vault=vault)
                 try:
                     inbox.save(store, raw.decode("utf-8"))
                 finally:
@@ -109,15 +110,16 @@ def main():
         with only_one(a.db):  # a second copy would send too, and a restore must not replace the file now
             refuse_unfinished(Path(a.db).parent)
             start(a, env, channel, model)
-    except (AlreadyRunning, BackupError) as e:
+    except (AlreadyRunning, BackupError, VaultError) as e:
         p.exit(2, f"{e}\n")
 
 
 def start(a, env, channel, model):
     tools, problems = mcp.from_file()
     clock = lambda: datetime.now(timezone.utc)
-    h = Harness(Store(a.db, clock), model, channel, clock, more_tools=tools, tool_problems=problems)
-    server = webhook(a.port, a.db, env["WHATSAPP_APP_SECRET"], env["WHATSAPP_VERIFY_TOKEN"])
+    vault = from_env(env)
+    h = Harness(Store(a.db, clock, vault=vault), model, channel, clock, more_tools=tools, tool_problems=problems)
+    server = webhook(a.port, a.db, env["WHATSAPP_APP_SECRET"], env["WHATSAPP_VERIFY_TOKEN"], vault)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print("\n".join([f"REAL WHATSAPP, {len(channel.allowed)} allowed numbers, model {model.chat[0].name}. Messages are really sent and use paid tokens.",
                      *model.skipped, f"Waiting for Meta at http://127.0.0.1:{a.port}{PATH}", HELP]), flush=True)

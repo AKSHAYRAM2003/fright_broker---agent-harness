@@ -3,7 +3,7 @@ import fcntl
 import logging
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
 from ..memory.lock import AlreadyRunning
 from ..memory.store import Store
@@ -14,8 +14,8 @@ EVERY = 2  # seconds between looks for reminders and retries
 
 
 class Worker:
-    def __init__(self, db: Path, build: Callable[[Store], Harness], clock):
-        self.db, self.build, self.clock = db, build, clock
+    def __init__(self, db: Path, build: Callable[[Store], Harness], clock, vault=None):
+        self.db, self.build, self.clock, self.vault = db, build, clock, vault
         self.harness = self.problem = self.failed = None
         self.asked = self.done = 0
         self.stopping = False
@@ -42,6 +42,9 @@ class Worker:
             if not self.changed.wait_for(lambda: self.done >= ticket, seconds):
                 raise TimeoutError("The worker is still busy.")
 
+    def trouble(self) -> Optional[str]:
+        return self.problem or (None if self.thread.is_alive() else "The agent is not running. Please start the app again.")
+
     def stop(self, seconds: float = 5):
         """Stopping in the middle of an AI answer is safe: everything needed to continue is saved."""
         with self.changed:
@@ -54,7 +57,7 @@ class Worker:
         with open(f"{self.db}.lock", "w") as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # freed by the system even after a crash
-                store = Store(self.db, self.clock)
+                store = Store(self.db, self.clock, vault=self.vault)
                 harness = self.build(store)
             except Exception as e:
                 e = AlreadyRunning(f"Another program is already running {self.db.name}.") if isinstance(e, BlockingIOError) else e
@@ -81,15 +84,15 @@ class Worker:
 
 
 class Workers:
-    def __init__(self, folder: Path, build, clock):
-        self.folder, self.build, self.clock = folder, build, clock
+    def __init__(self, folder: Path, build, clock, vault=None):
+        self.folder, self.build, self.clock, self.vault = folder, build, clock, vault
         self.running: dict[str, Worker] = {}
 
     def path(self, broker_id: str) -> Path:
         return self.folder / f"{broker_id}.db"
 
     def start(self, broker_id: str):
-        worker = Worker(self.path(broker_id), self.build, self.clock)
+        worker = Worker(self.path(broker_id), self.build, self.clock, self.vault)
         worker.start()
         self.running[broker_id] = worker
 

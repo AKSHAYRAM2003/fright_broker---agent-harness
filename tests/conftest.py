@@ -1,3 +1,5 @@
+import functools
+import os
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -5,9 +7,18 @@ import pytest
 from harness.channels.simulated import SimulatedWhatsApp
 from harness.memory.directory import seed_transporters
 from harness.memory.store import Store
+from harness.memory.vault import Vault, new_key
 from harness.policy.limits import Limits
 from harness.model.scripted import ScriptedModel
 from harness.runtime.harness import Harness
+
+if os.environ.get("TEST_ENCRYPTED"):  # the same tests with every broker's file encrypted; CI runs both
+    _open, _vault = Store.__init__, Vault(new_key())
+
+    @functools.wraps(_open)
+    def _encrypted(self, *a, vault=None, **kw):
+        _open(self, *a, vault=vault or _vault, **kw)
+    Store.__init__ = _encrypted
 
 SHIPPER = "+919000011111"
 SHARMA = "+919845012345"  # TR_01

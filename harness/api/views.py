@@ -9,7 +9,7 @@ from ..runtime import delivery, trips
 from ..runtime.harness import Harness
 from ..tools.freight import missing, rupees
 
-MESSAGE = """SELECT m.seq, m.id, m.load_id, m.contact_id, c.kind AS who, COALESCE(c.business_name, c.contact_name, 'Shipper') AS name, m.direction, m.text, m.kind, m.status,
+MESSAGE = """SELECT m.seq, m.id, m.load_id, m.contact_id, c.kind AS who, unseal(COALESCE(c.business_name, c.contact_name, 'Shipper')) AS name, m.direction, m.text, m.kind, m.status,
   m.send_after, m.created_at AS at, d.kind AS media, d.status AS media_status FROM messages m JOIN contacts c ON c.id=m.contact_id LEFT JOIN media d ON d.message_id=m.id """
 
 

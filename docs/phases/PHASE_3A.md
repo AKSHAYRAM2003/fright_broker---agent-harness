@@ -2,14 +2,16 @@
 
 Reference for what was built, how the hard problems were solved, and what is still unproven. Exact rules are in [Specs](../SPECS.md), sections 6, 14, 15 and 16.
 
-**Date:** 24 December 2026
+**Date:** 24 December 2026. Automatic backups, encryption and error alerts added on 25 December
 **Status:** built and passing on this computer, with scripted and practice agents and simulated WhatsApp. No real person's data has been through any of it.
 
 ## Results
 
 | Check | Result | What it proves |
 |---|---|---|
-| Automated tests | 417 of 417 | The rules hold, including interruptions and two things at once |
+| Automated tests, 25 December | 998 of 998, and again with every broker's file encrypted, except the 14 that need a plain file to start | Encryption changes nothing else |
+| By hand, 25 December | Works | Plain data encrypted at a restart with nothing readable left; a missing second disk is shown |
+| Automated tests, 24 December | 417 of 417 | The rules hold, including interruptions and two things at once |
 | Whole-load scenarios, scripted agent | 19 of 19 | Unchanged by this phase |
 | Language and price cases, always-correct agent | 28 of 28 | Unchanged by this phase |
 | Voice and photo cases, correct readings | 10 of 10 | Unchanged by this phase |
@@ -25,6 +27,9 @@ Reference for what was built, how the hard problems were solved, and what is sti
 | Backups | Create, list, check, restore | `harness/backup.py` |
 | Delete one person's data | On request, by the owner | `harness/memory/erase.py` |
 | Invite codes | New businesses join only with one | `harness/invite.py`, `harness/api/accounts.py` |
+| Automatic backups | One a day, and a second copy in `BACKUP_TO` | `harness/autobackup.py` |
+| Encryption | Everything that can name a person, with `DATA_KEY` | `harness/memory/vault.py` |
+| Error alerts | Backups, disk, stopped agent; a list of errors without personal data | `harness/errors.py`, `harness/api/system.py` |
 | Dashboard | Pause button and banner, AI use, deletion, history | `harness/api/safety.py`, `apps/web/src/components/dashboard/Safety.tsx` |
 
 ## How the hard problems were solved
@@ -59,14 +64,28 @@ Reference for what was built, how the hard problems were solved, and what is sti
 - The code is used up in the same step that makes the account, so two people cannot share it, and a mistake in the form does not waste it.
 - Practice mode needs no code: it runs only on this computer, with no real data and no AI cost.
 
+### 6. Encryption must not break searching (25 December)
+
+- The app finds people by phone number. With ordinary encryption the same number looks different each time and cannot be found, so the same value is always encrypted the same way (AES-SIV).
+- Names and numbers are also in messages, photos, the agent's history and the log. So all of that is encrypted, not only the contact list.
+- Running every existing test again with encryption on found a real mistake: one search was missed, and payment reminders came back at every restart. A test now looks for such searches in the code.
+
+### 7. A backup that stops quietly (25 December)
+
+- Failures are shown to the owner until they are fixed, and two days without a good backup is a problem of its own.
+- A second copy counts only after it has been read back.
+
 ## What is not proven or not finished
 
-- **Nothing makes backups by itself**, and they are on the same disk. A schedule and a second place come with hosting.
-- **Backups are not encrypted**, and older ones hold deleted people until 14 newer ones replace them.
+- **Without `DATA_KEY` nothing is encrypted**, and without `BACKUP_TO` the backups are on the same disk. Both are your choice in `.env`.
+- **Backups made before the key are not encrypted**, and older ones hold deleted people until 14 newer ones replace them.
 - **Deletion finds other people's mentions by name and number.** Nicknames and misspellings can stay.
 - **A booked person can be deleted only after delivery or cancelling.**
 - **The dollar limit is only as right as the price the provider reports.** It has not been compared with a real bill.
-- Still to do in 3A: hosting, Postgres, encryption, and password reset by email.
+- **If the app or computer is off, nobody is told.** That needs something outside it, with hosting.
+- **The WhatsApp test program makes no backups by itself.** It does encrypt its file when there is a key.
+- **The team's own names and emails** in `accounts.db` are not encrypted.
+- Still to do in 3A: hosting, Postgres, and password reset by email.
 
 ## Try it
 

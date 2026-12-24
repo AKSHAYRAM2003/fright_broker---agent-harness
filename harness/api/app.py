@@ -17,7 +17,7 @@ from ..policy.approvals import ApprovalError
 from ..policy.limits import Limits
 from ..runtime import trips
 from ..runtime.harness import Harness
-from . import delivery, views
+from . import delivery, system, views
 from .accounts import Accounts, TooManyTries
 from .safety import add_routes
 from .worker import Workers
@@ -101,11 +101,11 @@ class Simulated(BaseModel):
 
 
 def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.utc), channel=None, limits: Limits = Limits(), practice: bool = False,
-               tools=(), tool_problems=()) -> FastAPI:
+               tools=(), tool_problems=(), vault=None, backups=None, errors=None) -> FastAPI:
     """WhatsApp is simulated here: messages are saved and shown, never sent to a real phone."""
     data, channel = Path(data), channel or SimulatedWhatsApp()
     accounts = Accounts(data / "accounts.db", clock, open_sign_up=practice)
-    workers = Workers(data / "brokers", lambda store: Harness(store, model_factory(), channel, clock, limits, tools, tool_problems), clock)
+    workers = Workers(data / "brokers", lambda store: Harness(store, model_factory(), channel, clock, limits, tools, tool_problems), clock, vault)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -114,8 +114,16 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
             try:
                 for broker_id in accounts.brokers():
                     workers.start(broker_id)
+                if errors:
+                    errors.start()
+                if backups:
+                    backups.start()
                 yield
             finally:
+                if backups:
+                    backups.stop()
+                if errors:
+                    errors.stop()
                 workers.stop()
 
     app = FastAPI(title="HappyFreight", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -160,7 +168,7 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
     @contextmanager
     def desk(user: dict, load_id: str | None = None, changes: bool = False):
         """This person's own database. The worker is woken after a change."""
-        store = Store(workers.path(user["broker_id"]), clock, actor=user)
+        store = Store(workers.path(user["broker_id"]), clock, actor=user, vault=vault)
         try:
             if load_id and not store.load(load_id):
                 raise HTTPException(404, "There is no such load.")
@@ -177,7 +185,7 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
     # --- signing in -----------------------------------------------------
     @api.get("/health")
     def health():
-        return {"ok": all(not w.problem for w in workers.all()), "invite_needed": not practice}
+        return {"ok": all(not w.trouble() for w in workers.all()), "invite_needed": not practice}
 
     @api.post("/signup")
     def sign_up(b: SignUp, request: Request, response: Response):
@@ -223,9 +231,9 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
     # --- the broker's work ----------------------------------------------
     @api.get("/desk")
     def show_desk(user=Depends(person)):
-        problem = workers.running[user["broker_id"]].problem
+        problem = workers.running[user["broker_id"]].trouble()
         with desk(user) as h:
-            return views.desk(h, {"practice": practice, "running": not problem, "problem": problem})
+            return views.desk(h, {"practice": practice, "running": not problem, "problem": problem}) | {"system": system.problems(data, backups) if user["role"] == "owner" else []}
 
     @api.get("/loads/{load_id}")
     def show_load(load_id: str, user=Depends(person)):
@@ -340,6 +348,7 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
 
     add_routes(api, desk, person, owner, limits)
     delivery.add_routes(api, desk, person, limits, practice)
+    system.add_routes(api, owner, data, backups, errors, vault)
     app.state.addresses = {(m, r.path) for r in api.routes for m in r.methods - {"HEAD"}}
     app.include_router(api)
     return app

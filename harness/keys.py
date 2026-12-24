@@ -8,7 +8,6 @@
 import argparse
 import getpass
 import json
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -16,9 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from .model.providers import PROVIDERS
-from .settings import ROOT, load_env
-
-ENV = ROOT / ".env"
+from .settings import ENV, load_env, save_line
 
 
 def copied() -> str:
@@ -32,16 +29,7 @@ def save(name: str, key: str, path: Path):
     p, key = PROVIDERS[name], key.strip()
     if key and not (key.startswith(p.key_starts) and re.fullmatch(r"[\w-]+", key)):
         raise ValueError(f"That does not look like a key from {name}: it should start with {p.key_starts} and be one line. Nothing was saved.")
-    lines, new = path.read_text(encoding="utf-8").splitlines() if path.exists() else [], f"{p.key}={key}"
-    at = [i for i, line in enumerate(lines) if line.partition("=")[0].strip() == p.key]
-    for i in at:
-        lines[i] = new
-    if not at:
-        lines.append(new)
-    temp = path.with_name(path.name + ".new")
-    with open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
-    os.replace(temp, path)
+    save_line(path, p.key, key)
 
 
 def check(p, key: str) -> str:

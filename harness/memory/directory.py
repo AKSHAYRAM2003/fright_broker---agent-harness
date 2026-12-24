@@ -36,7 +36,7 @@ def add_transporter(store, phone: str, name: str, lanes: list[str], contact: str
     if not re.fullmatch(r"\+[1-9]\d{7,14}", phone):
         raise ValueError("Give a full phone number.")
     with store.tx():
-        if store.row("SELECT 1 FROM contacts WHERE phone=?", phone):
+        if store.row("SELECT 1 FROM contacts WHERE phone=seal(?)", phone):
             raise ValueError("That number is already in the directory.")
         id_ = store.next_id("TR_")
         store.insert("contacts", id=id_, kind="transporter", phone=phone, verified=1, **values)

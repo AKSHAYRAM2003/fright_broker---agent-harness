@@ -22,8 +22,8 @@ from .delivery import ask_for_receipt
 BOOKED, ASSIGNED, LOADED, TRAVELLING, DELIVERED = TRIP
 WATCHED = {*IN_PROGRESS, DELIVERED}
 ENQUIRY = ("need", "require", "chahiye", "bhejna", "bhejni", "चाहिए", "भेजना", "ಬೇಕು")
-_RESETS = """kind IN ('stage_changed','broker_message','load_resumed','approval_rejected','receipt_refused') OR (kind='trip_details_saved' AND json_extract(data,'$.message_id') IS NULL)
-  OR (kind='alert_closed' AND json_extract(data,'$.alert') IN ('trip_silent','trip_late'))"""
+_RESETS = """kind IN ('stage_changed','broker_message','load_resumed','approval_rejected','receipt_refused') OR (kind='trip_details_saved' AND json_extract(unseal(data),'$.message_id') IS NULL)
+  OR (kind='alert_closed' AND json_extract(unseal(data),'$.alert') IN ('trip_silent','trip_late'))"""
 
 
 _AFTER = "(" + ",".join(f"'{s}'" for s in sorted(AFTER)) + ")"
@@ -64,7 +64,7 @@ def of_shipper(store, contact_id: str, text: str, media, reply_to: Optional[str]
 
 
 def _answered(store, contact_id: str, reply_to: Optional[str]) -> Optional[str]:
-    found = reply_to and store.row("SELECT load_id FROM messages WHERE external_id=? AND contact_id=? AND direction='out'", reply_to, contact_id)
+    found = reply_to and store.row("SELECT load_id FROM messages WHERE external_id=seal(?) AND contact_id=? AND direction='out'", reply_to, contact_id)
     return found["load_id"] if found else None
 
 
@@ -167,7 +167,7 @@ def _look(h, load: dict) -> None:
 
 
 def _once(store, load_id: str, kind: str, reason: str):
-    if not store.row("SELECT 1 FROM alerts WHERE load_id=? AND kind=? AND reason=?", load_id, kind, reason):
+    if not store.row("SELECT 1 FROM alerts WHERE load_id=? AND kind=? AND reason=seal(?)", load_id, kind, reason):
         store.alert(load_id, kind, reason)
 
 

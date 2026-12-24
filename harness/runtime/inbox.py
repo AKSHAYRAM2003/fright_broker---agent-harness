@@ -40,7 +40,7 @@ def _receive(h, m: whatsapp.Incoming):
 def _report(h, r: dict):
     """A delivery report. It also settles a send we were unsure about, because Meta repeats our own message id."""
     s, new = h.store, r["status"]
-    m = s.row("SELECT * FROM messages WHERE direction='out' AND external_id=?", r["id"]) or \
+    m = s.row("SELECT * FROM messages WHERE direction='out' AND external_id=seal(?)", r["id"]) or \
         s.row("SELECT * FROM messages WHERE direction='out' AND external_id IS NULL AND id=?", r.get("biz_opaque_callback_data"))
     if not m or normalize_phone(r.get("recipient_id") or "") != s.contact(m["contact_id"])["phone"] or m["status"] not in whatsapp.ORDER:
         return
@@ -53,7 +53,7 @@ def _report(h, r: dict):
     s.update("messages", "id", m["id"], status=new, external_id=r["id"])
     s.event(m["load_id"], "message_" + new, message_id=m["id"])
     if m["status"] == "unknown":
-        s.db.execute("UPDATE alerts SET status='resolved' WHERE kind='send_unknown' AND load_id IS ? AND reason LIKE ?", (m["load_id"], f"% {m['id']} to %"))
+        s.db.execute("UPDATE alerts SET status='resolved' WHERE kind='send_unknown' AND load_id IS ? AND unseal(reason) LIKE ?", (m["load_id"], f"% {m['id']} to %"))
     if new == "failed":
         why = whatsapp.explain((r.get("errors") or [{}])[0])
         s.alert(m["load_id"], "send_failed", f"Message {m['id']} to {m['contact_id']} was not delivered: {why}")

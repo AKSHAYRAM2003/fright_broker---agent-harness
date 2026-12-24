@@ -255,7 +255,7 @@ def record_trip_stage(ctx: Context, a: TripStage):
     if now == 0:
         ctx.store.alert(ctx.load_id, "trip", f"{name} says the load is {SAY[a.stage]} ({m['id']}), but no driver has been assigned.")
         raise ToolError("No driver has been assigned yet, so progress cannot be recorded. The broker has been told.")
-    assigned = ctx.store.row("SELECT MAX(created_at) AS at FROM events WHERE load_id=? AND kind='stage_changed' AND json_extract(data,'$.to')=?", ctx.load_id, LoadStatus.DRIVER_ASSIGNED.value)["at"]
+    assigned = ctx.store.row("SELECT MAX(created_at) AS at FROM events WHERE load_id=? AND kind='stage_changed' AND json_extract(unseal(data),'$.to')=?", ctx.load_id, LoadStatus.DRIVER_ASSIGNED.value)["at"]
     if m["created_at"] < assigned:
         raise ToolError(f"{m['id']} was sent before the driver was assigned. Ask again.")
     if to <= now:

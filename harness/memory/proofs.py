@@ -33,4 +33,4 @@ def for_model(store, load: dict) -> dict:
 
 def stage_time(store, load_id: str, status: str) -> Optional[str]:
     """When the load last reached a stage."""
-    return store.row("SELECT MAX(created_at) AS at FROM events WHERE load_id=? AND kind='stage_changed' AND json_extract(data,'$.to')=?", load_id, status)["at"]
+    return store.row("SELECT MAX(created_at) AS at FROM events WHERE load_id=? AND kind='stage_changed' AND json_extract(unseal(data),'$.to')=?", load_id, status)["at"]
