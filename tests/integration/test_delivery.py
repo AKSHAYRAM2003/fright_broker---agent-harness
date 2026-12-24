@@ -71,6 +71,7 @@ def test_a_clean_receipt_is_verified_by_code_and_the_agent_is_not_needed(make, c
 
 
 @pytest.mark.parametrize("readings", [
+    (CLEAN.replace("[no remarks]", "[remark] goods in bad condition"),) * 2, (CLEAN, CLEAN.replace("[no remarks]", "[remark] 2 peti alag")), (CLEAN.replace("[no remarks]", ""),) * 2,
     (CLEAN.replace("NIL", "2 boxes broken"),) * 2, (CLEAN, CLEAN.replace("NIL", "2 boxes broken")), (CLEAN, CLEAN.replace("[receiver stamp]", "[unclear]")),
     (CLEAN.replace("[receiver stamp]", "").replace("[receiver signature]", ""),) * 2, (CLEAN, CLEAN.replace("[receiver stamp]", "").replace("[receiver signature]", "")),
     (CLEAN.replace("KA 01 AB 1234", "MH04CD9999"),) * 2, (CLEAN, CLEAN.replace("8 Jan", "7 Jan")), ("Photo of a truck\nKA01AB1234 Bhiwandi [receiver stamp]",) * 2,

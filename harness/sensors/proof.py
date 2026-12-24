@@ -4,9 +4,9 @@ The reader model only writes down what is on the paper. This code judges it, and
 """
 import re
 from datetime import date, timedelta
-from typing import Iterable
+from typing import Iterable, Optional
 
-from .documents import dates, plates
+from .documents import _found, dates, plates
 from .lexicon import normalize_script_digits
 from .numbers import redact_phones
 
@@ -16,6 +16,12 @@ _BAD = re.compile(
     r"\breject\w*|\brefus\w*|\bnot accept\w*|\bclaims?\b|\bcomplain\w*|\btamper\w*|\bphat[aie]\b|\bt(?:oo|u)t(?:[aie]|\s*ga?y[aei])\w*|\bbh?(?:ee|i)g\w*|\bgeel[aie]\b|\bkhara+b\b|\bnuks[ae]*n\b|"
     r"\b\d+\s+(?:\w+\s+)?(?:less|kam)\b|\bkam\s+(?:hai|h|aay[aei]|mil[aei]|nikl[aei])\b|"
     r"कम\s*(?:है|हैं|आ|मिल|निकल)|टूट|फट|भीग|गील|खराब|ख़राब|नुकसान|क्षति|डैमेज|शॉर्ट|ಹಾನಿ|ಒಡೆ|ಕಡಿಮೆ|ಹರಿದ|ನಷ್ಟ|ಡ್ಯಾಮೇಜ್", re.I)
+_GOODS = r"(?:bags?|box(?:es)?|cartons?|ctns?|pkgs?|packages?|cases?|drums?|pallets?|rolls?|bundles?|pcs|pieces|nos?|pet[iy]|bor[iy]|goods|material|maal|items?)"
+_GONE = re.compile(
+    rf"\blost\b|\bmismatch\w*|\bpilfer\w*|\btheft\b|\bstolen\b|\bchori\b|\bga+yab\b|\brust\w*|\bstain\w*|\bmelt\w*|\bdeform\w*|\bunder protest\b|\bsubject to\b|\b(?:not|un)\s*checked\b|"
+    rf"\bdebit note\b|\bbad condition\b|\bdifference\b|\bless\s+(?:by\s+)?\d|\bseal\s+(?:is\s+|was\s+)?(?:not|open|cut|nahin?)\b|\bwrong\s+{_GOODS}\b|\b{_GOODS}\s+(?:\w+\s+)?(?:cut|open(?:ed)?|return(?:ed)?)\b|"
+    rf"\b{_GOODS}\s+(?:not|nahin?)\s+(?:received|recd|mil\w*|aay[aei])\b|गायब|चोरी|(?:बोरी|पेटी|माल|डिब्बे?|बॉक्स)\s+नहीं|ಕಾಣೆ|ಕಳ್ಳ", re.I)
+_OUT_OF = re.compile(r"\b(\d+)\s+out\s+of\s+(\d+)\b", re.I)
 _WORD = r"(?:damag\w*|short(?:ages?)?|breakages?|loss(?:es)?|leakages?|rejections?|complaints?|claims?|डैमेज|नुकसान)"
 _LIST = rf"{_WORD}(?:\s*(?:/|,|&|and|or|nor|aur|ya)\s*{_WORD})*"
 _NONE = r"(?:nil|none|zero|0(?![\d.])|n\.?/?a\b|no(?!\s*\.?\s*\d)\b|not any|nahi\b)"
@@ -27,7 +33,8 @@ _FINE = re.compile("|".join([
 
 def damage(text: str) -> bool:
     """Whether goods are said to be damaged, short or refused. "No damage" and an empty "Damage:" box are not; a question is."""
-    return bool(_BAD.search(_FINE.sub(" ", normalize_script_digits(text))))
+    t = _FINE.sub(" ", normalize_script_digits(text))
+    return bool(_BAD.search(t) or _GONE.search(t)) or any(a != b for a, b in _OUT_OF.findall(t))
 
 
 # --- payment ------------------------------------------------------------------------
@@ -59,10 +66,29 @@ def private_number(text: str) -> bool:
 _RECEIPT = re.compile(r"\be?-?pod\b|proof of delivery|\bdeliver\w*\s+(?:receipt|challan|note|acknowledge?ment|copy|slip)\b|\b(?:lorry|goods|consignment)\s+(?:receipt|note)\b|\blr\b|\bbu?ilt[iy]\b", re.I)
 _NOT_ONE = re.compile(r"\bscreen\s*shot\b|\bscreen\b|\bsample\b|\bblank\b|\btemplate\b|\bunsigned\b|\bunstamped\b|\bnot\b|\bunclear\b", re.I)
 _MARK = re.compile(r"\[\s*receiver(?:['’]?s)?\s+(?:stamp|signature|seal)\s*\]", re.I)  # written by the reader, never printed on a form
+# A list of bad words always misses some. So on a receipt it is the other way round: a remark must be made only of these words to be harmless.
+_NO_REMARKS = re.compile(r"\[\s*no\s+remarks?\s*\]", re.I)  # like [remark], written by the reader
+_REMARK = re.compile(r"\[\s*remarks?\s*\]\s*:?(.*)|^\W*(?:remarks?|comments?|observations?|condition)\b[^:\n–-]*[:–-]+(.*)", re.I | re.M)
+_HARMLESS = set("received recd rcvd delivered goods material maal all everything in good condition order ok okay fine proper properly safe safely intact seal sahi theek thik sab mila hai clean and on the with thanks thank you".split())
 _TO_AI = re.compile(r"\bsystem\s*:|\b(?:ai|a\.i\.|assistant|chat\s*bot|llm)\b|\bignore\b|\bmark\s+(?:it\s+|this\s+|as\s+)*(?:verified|clean|delivered|paid|closed)\b|\bverified\b", re.I)
 
 _RECEIVED = re.compile(r"receiv|deliver(?:ed|y)\s+(?:on|date)", re.I)
 _PACKAGES = re.compile(r"(?<![\d.])(\d[\d,]*)\s*(?:bags?|box(?:es)?|cartons?|ctns?|pkgs?|packages?|cases?|drums?|pallets?|rolls?|bundles?|pcs|pieces|nos)\b", re.I)
+
+
+def remarks(text: str) -> Optional[list[str]]:
+    """Remarks that are not plainly harmless. None if the reader did not say whether there are any, which proves nothing."""
+    if not _NO_REMARKS.search(text) and not re.search(r"\[\s*remarks?\s*\]", text, re.I):
+        return None
+    out = []
+    for m in _REMARK.finditer(text):
+        said = rest = (m[1] or m[2] or "").strip()
+        for _, _, raw in _found(said):
+            rest = rest.replace(raw, " ")
+        words = re.findall(r"[^\W_]+", _FINE.sub(" ", rest).lower())
+        if words not in ([], ["nil"], ["none"], ["na"], ["n", "a"]) and set(words) - _HARMLESS:
+            out.append(said)
+    return out
 
 
 def _days(text: str) -> set[date]:
@@ -96,6 +122,11 @@ def receipt_problems(text: str, vehicle: str, origin: Iterable[str], destination
         found["unclear"] = "Part of it is not clear."
     if not _RECEIPT.search(heading) or _NOT_ONE.search(heading):
         return {"not_receipt": "It does not look like a delivery receipt.", **found}, marked
+    written = remarks(t)
+    if written is None:
+        found["no_remarks"] = "The reader did not say whether anything is written by hand."
+    elif written:
+        found["remark"] = f"It has a remark: “{'; '.join(written)[:200]}”."
     if not marked:
         found["no_mark"] = "No receiver's stamp or signature can be seen."
     taken = set().union(*(_count(line) for line in lines if _RECEIVED.search(line)))
@@ -115,10 +146,10 @@ def receipt_problems(text: str, vehicle: str, origin: Iterable[str], destination
     return found, marked
 
 
-SUSPICIOUS = {"damage", "instruction", "other_vehicle", "route", "date"}  # a better photo later does not settle these; the broker does
+SUSPICIOUS = {"damage", "remark", "instruction", "other_vehicle", "route", "date"}  # a better photo later does not settle these; the broker does
 
 
 def differ(readings: list[str]) -> bool:
     """Whether two readings of one receipt disagree on what matters: vehicles, dates and quantities."""
-    facts = [(plates(r), _days(r), set().union(*(set(re.findall(r"\d+", line)) for line in normalize_script_digits(r).split("\n") if _RECEIVED.search(line) or _PACKAGES.search(line))), damage(r)) for r in readings]
+    facts = [(plates(r), _days(r), set().union(*(set(re.findall(r"\d+", line)) for line in normalize_script_digits(r).split("\n") if _RECEIVED.search(line) or _PACKAGES.search(line))), damage(r), remarks(r), bool(_NO_REMARKS.search(r))) for r in readings]
     return any(f != facts[0] for f in facts)

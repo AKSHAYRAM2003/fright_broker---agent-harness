@@ -16,7 +16,7 @@ _HEAD = 8 + 25  # signature and IHDR of a PNG
 def make(kind: str, load: dict, vehicle: str, today: str) -> Media:
     text = "\n".join([
         "LORRY RECEIPT, delivery copy", "LR No PRACTICE 1", f"From: {load['origin']}  To: {load['destination']}", f"Vehicle {vehicle}",
-        f"Damage / shortage if any: {'2 boxes broken' if kind == 'damaged' else 'NIL'}", f"Received on {today}", "[unclear]" if kind == "unclear" else "[receiver stamp]\n[receiver signature]"])
+        f"Damage / shortage if any: {'2 boxes broken' if kind == 'damaged' else 'NIL'}", f"Received on {today}", "[unclear]" if kind == "unclear" else "[receiver stamp]\n[receiver signature]", "[no remarks]"])
     body = MARK + b"\0" + text.encode()
     chunk = struct.pack(">I", len(body)) + b"prAc" + body + struct.pack(">I", zlib.crc32(b"prAc" + body))
     png = (_ASSETS / f"practice_{kind}.png").read_bytes()

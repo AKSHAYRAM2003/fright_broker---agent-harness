@@ -15,7 +15,8 @@ Vehicle KA 01 AB 1234
 Damage / shortage if any: NIL
 Received in good condition 8 Jan 2026
 [receiver stamp] ACME WAREHOUSE BHIWANDI
-[receiver signature]"""
+[receiver signature]
+[no remarks]"""
 
 
 def problems(text, **kw):
@@ -109,3 +110,39 @@ def test_a_printed_form_with_a_comma_and_nothing_written_is_clean(line):
 @pytest.mark.parametrize("line", ["Damage / shortage, if any: 2 boxes", "Damage, if any: no 4 box broken", "Damage, shortage"])
 def test_the_comma_does_not_hide_real_damage(line):
     assert damage(line)
+
+
+# Ways receivers write that something is wrong. Most are not in any list of bad words, and need not be.
+TROUBLE = ["2 bags lost", "3 cartons not received", "received 118 out of 120 bags", "received under protest", "5 box opened", "seal not intact", "goods in bad condition",
+           "2 bag cut", "quantity mismatch", "less 2 bags", "material rusted", "stained cartons", "maal gayab", "2 bori nahi mila", "subject to checking", "contents not checked",
+           "wt difference 200 kg", "wrong material", "pilferage", "none received", "nil goods received", "सामान गायब", "ಮಾಲು ಕಾಣೆ", "qty 115", "not good", "xyzzy"]
+
+
+@pytest.mark.parametrize("text", TROUBLE)
+@pytest.mark.parametrize("written", ["[remark] {}", "Remarks: {}\n[no remarks]", "Condition of goods - {}\n[no remarks]"])
+def test_a_remark_nobody_foresaw_goes_to_the_broker(text, written):
+    assert problems(CLEAN.replace("[no remarks]", written.format(text)))
+
+
+@pytest.mark.parametrize("text", ["Received in good condition", "Goods received in good condition 8 Jan 2026", "OK", "Nil", "All ok, seal intact", "maal sahi mila", "No damage, no shortage"])
+def test_a_harmless_remark_is_not_a_problem(text):
+    assert problems(CLEAN.replace("[no remarks]", f"[remark] {text}")) == []
+
+
+def test_a_reading_that_does_not_speak_about_remarks_is_not_trusted():
+    assert any("written by hand" in p for p in problems(CLEAN.replace("\n[no remarks]", "")))
+
+
+def test_readings_that_disagree_about_remarks_differ():
+    assert differ([CLEAN, CLEAN.replace("[no remarks]", "[remark] OK")]) and not differ([CLEAN, CLEAN])
+
+
+@pytest.mark.parametrize("text", ["2 bags lost", "3 cartons not received", "received 118 out of 120 bags", "received under protest", "seal not intact", "goods in bad condition", "bags found cut",
+                                  "quantity mismatch", "less 2 bags", "material rusted", "maal gayab", "2 bori nahi mila", "wrong material aaya", "2 box chori ho gaya", "pilferage", "2 बोरी नहीं मिली", "सामान गायब", "ಮಾಲು ಕಾಣೆ"])
+def test_more_ways_to_say_goods_are_missing_or_spoilt(text):
+    assert damage(text)
+
+
+@pytest.mark.parametrize("text", ["payment not received", "balance nahi mila", "received 120 out of 120 bags", "seal intact", "truck returned", "unload ho gaya sab theek", "gate open hai", "goods received in good condition"])
+def test_other_news_is_not_damage(text):
+    assert not damage(text)
