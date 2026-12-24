@@ -108,6 +108,27 @@ The first two affected ordinary typed messages and existed before this phase.
 
 Added early, for test numbers only. See [WHATSAPP](../WHATSAPP.md) for how it works and what we learned from wacrm.
 
+### 9. Less AI use per load
+
+Most of every call was the same text again: tool descriptions and instructions. Now only what the load's stage needs is sent, in fewer words, with one copy of the load's state.
+
+| One round of 32 loads | Estimated tokens |
+|---|---|
+| Before | 1,568,597 |
+| After | 1,174,013 (25% less) |
+
+These are **estimates** from the scripted agent; the live run on 24 December used about 14% more than estimated. The shorter text has **not been tried with a real model yet**. No rule, limit or permission changed.
+
+A round is still larger than the free allowance of 1,000,000 tokens a day, so it can be split over two days. A part never counts as a full round:
+
+```bash
+uv run python evals/run_scenarios.py --live --yes --loads 1-22 --models experiential:deepseek-flash-latest:free --at-once 3 --max-usd 0.10
+```
+
+```bash
+uv run python evals/run_scenarios.py --live --yes --loads 23-32 --models experiential:deepseek-flash-latest:free --at-once 3 --max-usd 0.10
+```
+
 ## Finish phase 1
 
 1. Copy your key from the provider's site, then run the matching command. It reads the key from the clipboard (Mac) and never shows it:

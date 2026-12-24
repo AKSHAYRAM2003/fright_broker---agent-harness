@@ -5,7 +5,7 @@ from harness.runtime.context import fit, tokens
 
 def turn(n, text="46k final", size=0):
     call = {"id": f"c{n}", "type": "function", "function": {"name": "record_quote", "arguments": json.dumps({"message_id": f"M{n}", "amount": 46000})}}
-    return [{"role": "user", "content": json.dumps({"events": [{"kind": "message", "message_id": f"M{n}", "from": "TR_01", "sender_type": "transporter", "message_text": text}], "state": "s" * size})},
+    return [{"role": "user", "content": json.dumps({"events": [{"kind": "message", "message_id": f"M{n}", "from": "TR_01", "sender_type": "transporter", "message_text": text}], "filler": "s" * size})},
             {"role": "assistant", "content": None, "tool_calls": [call]},
             {"role": "tool", "tool_call_id": f"c{n}", "content": json.dumps({"ok": True, "quote_id": f"Q{n}"})},
             {"role": "assistant", "content": "done"}]
@@ -18,6 +18,14 @@ def history(n, size=2000):
 def test_short_history_is_untouched():
     h = history(2)
     assert fit(h, 10_000) == h
+
+
+def test_only_the_newest_state_is_sent():
+    update = lambda n: {"role": "user", "content": json.dumps({"time": n, "events": [{"kind": "timer", "reason": f"r{n}"}], "state": {"quotes": n}})}
+    h = [update(1), {"role": "assistant", "content": "ok"}, update(2)]
+    first, _, last = fit(h, 10_000)
+    assert "state" not in json.loads(first["content"]) and json.loads(first["content"])["events"][0]["reason"] == "r1"
+    assert last == h[2] and "state" in json.loads(h[0]["content"])  # the saved history itself is not touched
 
 
 def test_long_history_fits_and_keeps_the_newest_turn_whole():

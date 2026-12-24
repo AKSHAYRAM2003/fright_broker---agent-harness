@@ -24,7 +24,7 @@ class Meter:
 
     def __init__(self, model, max_usd: float, max_tokens: int):
         self.model, self.max_usd, self.max_tokens, self.lock = model, max_usd, max_tokens, threading.Lock()
-        self.calls = self.tokens = self.cost = self.seconds = 0
+        self.calls = self.tokens = self.written = self.reasoning = self.cached = self.cost = self.seconds = 0
         self.stopped = False
 
     def can_read(self, kind):
@@ -42,6 +42,7 @@ class Meter:
             raise ModelError("The eval reached its spending limit.")
         r = ask()
         with self.lock:
+            self.written, self.reasoning, self.cached = self.written + r.written, self.reasoning + r.reasoning, self.cached + r.cached
             self.calls, self.tokens, self.cost, self.seconds = self.calls + 1, self.tokens + r.tokens, self.cost + (r.cost or 0), self.seconds + r.seconds
         return r
 
@@ -101,7 +102,7 @@ def save(kind: str, report: dict) -> Path:
 
 
 def totals(meter: Meter, started: float, units: int, unit: str) -> dict:
-    t = {"calls": meter.calls, "tokens": meter.tokens, "usd": round(meter.cost, 4), f"tokens_per_{unit}": meter.tokens // max(units, 1),
+    t = {"calls": meter.calls, "tokens": meter.tokens, "written": meter.written, "reasoning": meter.reasoning, "cached": meter.cached, "usd": round(meter.cost, 4), f"tokens_per_{unit}": meter.tokens // max(units, 1),
          f"usd_per_{unit}": round(meter.cost / max(units, 1), 4), f"model_seconds_per_{unit}": round(meter.seconds / max(units, 1), 1), "minutes": round((time.monotonic() - started) / 60, 1)}
     print("  " + ", ".join(f"{k.replace('_', ' ')} {v:,}" for k, v in t.items()) + ("  STOPPED AT THE SPENDING LIMIT" if meter.stopped else ""))
     return t

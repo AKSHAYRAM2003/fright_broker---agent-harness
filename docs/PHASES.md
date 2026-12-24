@@ -13,7 +13,7 @@ A phase is finished only when its **done when** line is true. Size is relative: 
 | Approvals, limits, crash recovery, audit log, stop switch, daily AI limit, backups, data deletion, invites ([phase 3A](phases/PHASE_3A.md)) | Runs on one computer only; backups are started by hand |
 | Live dashboard, API, background worker, sign-in ([phase 2](phases/PHASE_2.md)) | Not used with a real model or real WhatsApp |
 | Simulated WhatsApp; real WhatsApp code for test numbers | Connected to a Meta test number, but no real message has arrived yet; no templates |
-| 916 tests, 32 scenarios, 28 language and price cases, 10 media cases, run on every pull request | Photos of real delivery receipts to measure the reader with |
+| 941 tests, 32 scenarios, 28 language and price cases, 10 media cases, run on every pull request | Photos of real delivery receipts to measure the reader with |
 
 ## Order
 

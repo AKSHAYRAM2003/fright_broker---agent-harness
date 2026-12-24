@@ -2,7 +2,6 @@
 import json
 from collections import Counter
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Optional
 
 from ..channels.base import ChannelError, MaybeSent
@@ -20,9 +19,8 @@ from ..tools.registry import ToolRegistry
 from ..tools.trip import TRIP_TOOLS
 from . import delivery, trips
 from .context import fit
+from .instructions import instructions
 from .media import NAMES, read_waiting
-
-PROMPT = (Path(__file__).parent.parent / "prompts" / "agent.md").read_text(encoding="utf-8")
 
 
 class Harness:
@@ -251,7 +249,7 @@ class Harness:
                 return self.hold(load_id, "This load used up its AI budget.")
             if stops.ai_stopped(self.store, self.limits):
                 return
-            messages = [{"role": "system", "content": PROMPT}, *fit(self.store.transcript(load_id), self.limits.context_tokens)]
+            messages = [{"role": "system", "content": instructions(load["status"])}, *fit(self.store.transcript(load_id), self.limits.context_tokens)]
             try:
                 reply = self.model.complete(messages, self.registry.schemas(load["status"]))
             except ModelError as e:

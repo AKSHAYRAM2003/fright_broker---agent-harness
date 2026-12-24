@@ -30,6 +30,8 @@ Arguments are checked against a schema; unknown fields are refused. Every call r
 
 Permissions live in `harness/policy/permissions.py`. A new tool is denied until it is listed there.
 
+The model is shown only the tools that can be used at the load's stage, for example no price tools before a transporter was asked. This saves tokens; it is not a permission. Every call is still checked, shown or not.
+
 ## 2. Prices
 
 1. The amount must be written in the named message, in digits. Understood: `46000`, `46,000`, `1,25,000`, `₹`/`Rs`, `46k`, `46.5k`, `48 hazaar/हजार/ಸಾವಿರ`, `1.2 lakh`, `1 lakh 46 hazaar` (one amount, 1,46,000), and Hindi or Kannada digits. A range such as `45-46k` is not a price.
@@ -236,6 +238,15 @@ Providers are listed in `harness/model/providers.py`. Each has one key in `.env`
 | `MODEL_IMAGE`, `MODEL_VOICE` | Reading photos and voice notes |
 
 One model's private reasoning is never sent to another. Experiential Labs refuses message fields that OpenAI does not define, so reasoning is not replayed there at all. An answer left empty by this is not sent back, because providers refuse it. Every answer is recorded with model, tokens, cached tokens, cost and seconds; `Harness.usage(load_id)` adds them up.
+
+**What is sent on every call** (`harness/runtime/instructions.py`, `context.py`, `harness/tools/schema.py`):
+
+| Part | Rule |
+|---|---|
+| Instructions | Only the lines for this stage. `[always]`, `[before booking]` and `[after booking]` in `agent.md` mark them. The safety lines are always sent |
+| Tools | Only those for this stage, with their arguments in short form. Outside tools are sent as approved |
+| The load's `state` | Only the newest copy. The saved history keeps them all |
+| Limit | Instructions and our own tools together stay under 2,300 estimated tokens at every stage. A test fails above that |
 
 ## 13. WhatsApp
 
