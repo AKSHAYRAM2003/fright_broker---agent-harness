@@ -84,7 +84,7 @@ export function LoadsView({
   const current = selected ?? first;
   const facts: [string, string | number][] = [
     ["Open loads", desk.totals.open],
-    ["Waiting for you", desk.approvals.length],
+    ["Waiting for you", desk.approvals.length + desk.loads.filter((l) => l.receipt_waiting).length],
     ["Booked", desk.totals.booked],
     ["Margin on booked loads", rupees(desk.totals.margin)],
   ];

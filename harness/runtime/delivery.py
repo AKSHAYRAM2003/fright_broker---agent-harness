@@ -282,7 +282,7 @@ def _remind(h, load_id: str) -> None:
         last = waiting and s.row("SELECT * FROM alerts WHERE load_id=? AND kind=? ORDER BY seq DESC", load_id, kind)
         if last and last["status"] != "open":
             _nudge(s, load_id, kind, last["reason"], limits.remind_again_hours)
-    if limits.send_time(s.clock()) != s.clock():
+    if limits.at_night(s.clock()):
         return  # money can wait until the morning
     carrier, shipper = _name(s, s.trip(load_id)["transporter_id"]), _name(s, load["shipper_id"])
     damaged = " Damage or shortage was mentioned, so look at that first." if proofs.open_damage(s, load_id) else ""

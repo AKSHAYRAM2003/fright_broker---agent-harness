@@ -22,7 +22,7 @@ def is_it_time(ctx: Context, a: NoArgs):
     """A few cards, days apart. Not while the shipper says it is paid and the broker has not looked."""
     due, now, limits = _overdue(ctx)[1], ctx.store.clock(), ctx.limits
     cards = ctx.store.rows("SELECT * FROM approvals WHERE load_id=? AND tool='remind_shipper' AND status IN ('executed','rejected') ORDER BY rowid", ctx.load_id)
-    if now < due + timedelta(days=limits.shipper_reminder_after_days) or limits.send_time(now) != now:
+    if now < due + timedelta(days=limits.shipper_reminder_after_days) or limits.at_night(now):
         raise ToolError("It is too early.")
     if len(cards) >= limits.shipper_reminders or cards and now < datetime.fromisoformat(cards[-1]["created_at"]) + timedelta(days=limits.shipper_reminder_every_days):
         raise ToolError("They were reminded already.")

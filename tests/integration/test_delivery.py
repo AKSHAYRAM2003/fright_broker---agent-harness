@@ -586,3 +586,10 @@ def test_a_receipt_after_the_driver_was_deleted_goes_to_the_broker(make, clock):
     h.delete_person(driver_id(h))
     clean(h)
     assert status(h) == "DELIVERED" and review(h)
+
+
+def test_what_is_due_is_said_as_it_becomes_due(make, clock):
+    h = verified(make, clock)
+    assert alerts(h, "advance_due") and alerts(h, "balance_due")
+    later(h, clock, days=18)
+    assert alerts(h, "shipper_due") and [c["tool"] for c in h.pending_approvals()] == ["remind_shipper"]

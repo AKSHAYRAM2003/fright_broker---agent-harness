@@ -32,6 +32,9 @@ class Limits:
     quiet_from: time = time(21, 0)
     quiet_until: time = time(8, 0)
 
+    def at_night(self, now: datetime) -> bool:
+        return self.send_time(now) != now
+
     def send_time(self, now: datetime) -> datetime:
         """Now, or 8am IST if the agent wants to write at night."""
         local = now.astimezone(IST)

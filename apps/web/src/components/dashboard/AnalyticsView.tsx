@@ -26,7 +26,9 @@ const Figure = ({ label, value, from }: { label: string; value: string | null; f
   </div>
 );
 
-const Grid = ({ children }: { children: React.ReactNode }) => <dl className="grid gap-px overflow-hidden rounded-xl border border-[#e7e5e4] bg-[#e7e5e4] sm:grid-cols-2 xl:grid-cols-4">{children}</dl>;
+const Grid = ({ wide, children }: { wide: string; children: React.ReactNode }) => (
+  <dl className={`grid gap-px overflow-hidden rounded-xl border border-[#e7e5e4] bg-[#e7e5e4] sm:grid-cols-2 ${wide}`}>{children}</dl>
+);
 
 /** One bar per stage. Every value is written beside its bar, so nothing depends on colour or on hovering. */
 const Stages = ({ stages }: { stages: Figures["stages"] }) => {
@@ -109,7 +111,7 @@ export function AnalyticsView() {
         <>
           <Card title="To settle now">
             <p className="mb-3 text-[12px] text-[#57534e]">All loads that are not closed, whatever dates you choose above.</p>
-            <Grid>
+            <Grid wide="xl:grid-cols-4">
               <Figure label="Shippers owe you, due" value={rupees(f.now.shippers.due)} from={`${rupees(f.now.shippers.later)} more not due yet, ${loads(f.now.shippers.loads)}`} />
               <Figure label="You owe transporters, due" value={rupees(f.now.transporters.due)} from={`${rupees(f.now.transporters.later)} more not due yet, ${loads(f.now.transporters.loads)}`} />
               <Figure label="Delivery receipts missing" value={String(f.now.receipt_missing)} from="Delivered, no photo yet" />
@@ -120,7 +122,7 @@ export function AnalyticsView() {
             <Empty title={since || until ? "No loads came in on these days" : "No loads yet"}>Figures appear here once shippers write. They come only from your own loads.</Empty>
           ) : (
             <>
-              <Grid>
+              <Grid wide="xl:grid-cols-3">
                 <Figure label="Loads" value={String(f.loads)} from={`${f.booked} booked, ${f.closed} closed, ${f.cancelled} cancelled`} />
                 <Figure label="Shippers pay" value={rupees(f.revenue)} from={`From ${loads(f.booked)} booked`} />
                 <Figure label="Transporters cost" value={rupees(f.cost)} from={`From ${loads(f.booked)} booked`} />

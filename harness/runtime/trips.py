@@ -151,7 +151,7 @@ def _look(h, load: dict) -> None:
     since = check.ask_at.astimezone(timezone.utc).isoformat(timespec="seconds")
     asked = s.row("SELECT due_at, status FROM wakeups WHERE load_id=? AND kind='trip_due' AND status!='cancelled' AND due_at>=? ORDER BY seq", load_id, since)
     if not asked and not load["held"]:
-        if h.limits.send_time(h.clock()) == h.clock():  # at night it waits for the morning
+        if not h.limits.at_night(h.clock()):  # at night it waits for the morning
             s.wake(load_id, "trip_due", {"waiting_for": check.waiting_for, "reason": "Every detail is saved. Call assign_driver now." if check.by_agent else
                                          f"Nothing new from {carrier['id']} in time. Ask them politely for this."})
         return

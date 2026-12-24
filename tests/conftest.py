@@ -16,10 +16,13 @@ FULL = "Need 32ft MXL from Peenya to Bhiwandi tomorrow 2 PM, 14 MT pharma. Rate 
 
 
 class Clock:
+    """Moves a little on every look, as a real one does. With a still clock, code that compared two looks passed here and never worked outside."""
+
     def __init__(self):
         self.t = datetime(2026, 1, 5, 5, 30, tzinfo=timezone.utc)  # 11:00 IST
 
     def __call__(self):
+        self.t += timedelta(microseconds=1)
         return self.t
 
     def forward(self, **kw):

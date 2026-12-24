@@ -89,7 +89,7 @@ export function ReceiptCard({ load, about, onChange, practice }: Props & { pract
             <ul className="mt-1 space-y-1">
               {damage.map((d) => (
                 <li key={d.message_id} className="whitespace-pre-wrap break-words">
-                  {d.message.name} ({d.message_id}): {d.message.text}
+                  {d.message.name} ({d.message_id}): {about.proofs.some((p) => p.message_id === d.message_id) ? "on the photo of the receipt" : d.message.text}
                 </li>
               ))}
             </ul>
@@ -230,10 +230,10 @@ function MoneyRow({ load, line, onChange }: { load: LoadDetail; line: MoneyLine;
           </p>
           <p className="text-[12px] text-[#57534e]">
             {line.rule}
-            {line.due_at && `: ${when(line.due_at)}`}
+            {line.due_at && `: ${line.line === "shipper" ? day(line.due_at.slice(0, 10)) : when(line.due_at)}`}
           </p>
         </div>
-        <div className="text-right">
+        <div className="sm:text-right">
           <p className="text-[15px] font-semibold tabular-nums text-[#18181b]">{rupees(line.owed)}</p>
           {line.paid > 0 && (
             <p className="text-[12px] tabular-nums text-[#57534e]">
