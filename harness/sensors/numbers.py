@@ -3,7 +3,9 @@ import re
 
 from .lexicon import normalize_script_digits
 
-_PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
+_GAP = r"[\s.–-]{0,3}"
+_MOBILE = re.compile(rf"(?<!\d)(?:(?:\+|00)?91{_GAP}|0{_GAP})?([6-9]\d(?:{_GAP}\d){{8}})(?!\d)")  # however the digits are grouped
+_LONG = re.compile(r"(?<!\d)0\d{2,4}[\s-]\d{6,8}(?!\d)|\d{9,}")  # landlines, and anything long enough to be a phone, account or ID number
 _PLATE = re.compile(r"\b[a-z]{2}[\s-]?\d{1,2}[\s-]?[a-z]{1,3}[\s-]?\d{4}\b", re.I)
 _DATE = re.compile(r"\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b")
 _START = r"(?<![A-Za-z\d])(?<!\d[.,])"
@@ -18,7 +20,12 @@ _PER_TONNE = re.compile(r"(?:\bper|/|\bprati|प्रति|ಪ್ರತಿ)\s*
 
 
 def redact_phones(text: str) -> str:
-    return _PHONE.sub("[phone hidden]", normalize_script_digits(text))
+    return _LONG.sub("[phone hidden]", _MOBILE.sub("[phone hidden]", normalize_script_digits(text)))
+
+
+def mobiles(text: str) -> list[str]:
+    """Indian mobile numbers in the text, once each. For the app only; never shown to a model."""
+    return list(dict.fromkeys("+91" + re.sub(r"\D", "", n) for n in _MOBILE.findall(normalize_script_digits(text))))
 
 
 def money_amounts(text: str) -> set[float]:

@@ -50,7 +50,7 @@ flowchart TD
 | Folder | Job |
 |---|---|
 | `harness/runtime/` | The loop, context, photo and voice reading, wake-ups, message routing, sending |
-| `harness/tools/` | The 13 freight tools, outside tools through MCP, and the single gate they all pass through |
+| `harness/tools/` | The 13 freight tools, 3 trip tools, outside tools through MCP, and the single gate they all pass through |
 | `harness/mcp_servers/` | Our own MCP server: which trucks can carry a weight |
 | `harness/policy/` | Who may do what, limits, approvals |
 | `harness/sensors/` | Real-number check, leak check, Indian language number reading |
@@ -80,15 +80,16 @@ stateDiagram-v2
     QUOTES_RECEIVED --> PENDING_BROKER_APPROVAL: booking card created
     PENDING_BROKER_APPROVAL --> RFQ_DISPATCHED: rejected or expired
     PENDING_BROKER_APPROVAL --> BOOKED: broker approves
-    BOOKED --> DRIVER_ASSIGNED: papers valid (planned)
-    DRIVER_ASSIGNED --> LOADING_COMPLETED: planned
-    LOADING_COMPLETED --> IN_TRANSIT: planned
-    IN_TRANSIT --> DELIVERED: planned
+    BOOKED --> DRIVER_ASSIGNED: papers valid, broker approves
+    DRIVER_ASSIGNED --> BOOKED: broker changes vehicle, driver or papers
+    DRIVER_ASSIGNED --> LOADING_COMPLETED: transporter reports
+    LOADING_COMPLETED --> IN_TRANSIT: transporter reports
+    IN_TRANSIT --> DELIVERED: transporter reports
     DELIVERED --> POD_VERIFIED: planned
     POD_VERIFIED --> CLOSED: planned
 ```
 
-The allowed moves are in code for every stage. The agent only works up to `BOOKED`. Any stage before `IN_TRANSIT` can be cancelled.
+The allowed moves are in code for every stage. The agent works up to `DELIVERED`. Any stage before `IN_TRANSIT` can be cancelled.
 
 ## 5. Surviving a crash
 
@@ -139,7 +140,9 @@ Only the worker acts, so a page request can never cause a second send.
 - **Two readings can agree and both be wrong**, especially with one reader model. The card tells the broker to listen.
 - **"Real number" means the number is in the message**, not that it was understood correctly. The card shows the original text.
 - **Prices typed in words** ("pachaas hazaar") or short form ("46 final") are not accepted; the agent must ask for digits.
-- **A transporter with two open loads:** a reply is matched only if they swipe-reply to our message. Otherwise it goes to the broker.
+- **A transporter with two loads:** a reply is matched if they swipe-reply to our message or name one trip's vehicle. Otherwise it goes to the broker.
+- **Paper dates are the transporter's word.** No government record is checked, and a photo is not checked for forgery.
+- **Progress is read from known phrases** in English, Hindi and Kannada. An unusual wording is asked about again.
 - **A shipper with an open enquiry:** new messages join that load.
 - **Quotes do not expire with time** yet.
 - **Deleting a person finds names and numbers by pattern.** A nickname, a misspelt name or a description of them in somebody else's message can stay. Everything they wrote themselves goes.

@@ -34,6 +34,7 @@ export type LoadSummary = {
   rate_basis: string | null;
   held: string | null;
   open: boolean;
+  in_trip: boolean;
   missing: string[];
   asked: number;
   quotes_open: number;
@@ -45,7 +46,7 @@ export type LoadSummary = {
 export type Approval = {
   id: string;
   load_id: string;
-  tool: "book_transporter" | "send_counter_offer" | "send_customer_quote";
+  tool: "book_transporter" | "send_counter_offer" | "send_customer_quote" | "assign_driver";
   status: "pending" | "executed" | "rejected" | "expired";
   note: string | null;
   decided_by: string | null;
@@ -55,7 +56,7 @@ export type Approval = {
   sources: Message[];
   facts: {
     transporter?: string;
-    amount: number;
+    amount: number; // not on an assignment card, which has no money on it
     quoted?: number;
     charges?: number;
     customer_rate?: number | null;
@@ -64,6 +65,11 @@ export type Approval = {
     margin_pct?: number;
     advance?: number;
     balance?: number;
+    vehicle_number?: string;
+    driver_name?: string;
+    driver_phone?: string;
+    papers?: Record<string, string>;
+    expected_delivery?: string | null;
     messages: { to: string; name: string; text: string }[];
   };
 };
@@ -91,6 +97,16 @@ export type Desk = {
   totals: { open: number; booked: number; margin: number };
 };
 
+/** How a booked trip is going. Every value comes from a message or from a person, never from a guess. */
+export type Progress = {
+  stages: { name: string; at: string | null }[];
+  details: { field: string; label: string; value: string | null; message_id: string | null; by: string | null; ai: boolean; date: boolean; expired: boolean }[];
+  problems: string[];
+  phones: string[];
+  waiting_for: string | null;
+  ask_at: string | null;
+};
+
 export type LoadDetail = LoadSummary & {
   usage: { calls: number; tokens: number; cost: number };
   messages: Message[];
@@ -98,6 +114,7 @@ export type LoadDetail = LoadSummary & {
   approvals: Approval[];
   alerts: Alert[];
   trip: { id: string; name: string; amount: number; customer_rate: number; margin: number } | null;
+  progress: Progress | null;
   events: { seq: number; kind: string; at: string; by: string | null; text: string }[];
 };
 
@@ -214,9 +231,19 @@ export const rupees = (n: number | null | undefined) =>
 export const when = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
+export const day = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
+
 export const route = (l: { origin: string | null; destination: string | null }) => `${l.origin ?? "Pickup?"} → ${l.destination ?? "Delivery?"}`;
 
 export type Tone = "red" | "amber" | "green" | "blue" | "grey";
+
+export const STAGES: Record<string, string> = {
+  BOOKED: "Booked",
+  DRIVER_ASSIGNED: "Driver assigned",
+  LOADING_COMPLETED: "Loaded",
+  IN_TRANSIT: "On the way",
+  DELIVERED: "Delivered",
+};
 
 export function stage(l: LoadSummary): { label: string; tone: Tone } {
   if (l.status === "CANCELLED") return { label: "Cancelled", tone: "grey" };
@@ -227,7 +254,7 @@ export function stage(l: LoadSummary): { label: string; tone: Tone } {
     INQUIRY_INCOMPLETE: { label: "Details missing", tone: "amber" },
     RFQ_DISPATCHED: { label: "Waiting for prices", tone: "blue" },
     QUOTES_RECEIVED: { label: "Prices in", tone: "blue" },
-    BOOKED: { label: "Booked", tone: "green" },
   };
+  if (STAGES[l.status]) return { label: STAGES[l.status], tone: "green" };
   return known[l.status] ?? { label: l.status.replaceAll("_", " ").toLowerCase(), tone: "grey" };
 }

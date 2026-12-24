@@ -64,7 +64,7 @@ Reference for what was built, how the hard problems were solved, and what is sti
 - **Nothing makes backups by itself**, and they are on the same disk. A schedule and a second place come with hosting.
 - **Backups are not encrypted**, and older ones hold deleted people until 14 newer ones replace them.
 - **Deletion finds other people's mentions by name and number.** Nicknames and misspellings can stay.
-- **A booked person can be deleted only after delivery or cancelling.** Loads cannot be marked delivered yet, so for now that means cancelling. Phase 4 changes this.
+- **A booked person can be deleted only after delivery or cancelling.**
 - **The dollar limit is only as right as the price the provider reports.** It has not been compared with a real bill.
 - Still to do in 3A: hosting, Postgres, encryption, password reset by email, and the Next.js update.
 

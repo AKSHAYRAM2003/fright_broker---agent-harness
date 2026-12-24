@@ -1,8 +1,10 @@
 """What the dashboard is shown, built from one broker's saved state."""
 from ..domain.schemas import VehicleCategory
 from ..domain.sourcing import VEHICLE_DISPLAY_NAMES
-from ..domain.stages import OPEN
+from ..domain.papers import NEEDED
+from ..domain.stages import IN_PROGRESS, OPEN
 from ..memory import stops
+from ..runtime import trips
 from ..runtime.harness import Harness
 from ..tools.freight import missing, rupees
 
@@ -20,7 +22,7 @@ def summary(store, load: dict) -> dict:
     best = min(open_quotes, key=lambda q: q["amount"] + q["charges"], default=None)
     return {**{k: load[k] for k in ("id", "status", "origin", "destination", "weight_tonnes", "vehicle", "material", "pickup", "customer_rate", "rate_basis", "held", "created_at")},
             "vehicle_name": load["vehicle"] and VEHICLE_DISPLAY_NAMES[VehicleCategory(load["vehicle"])],
-            "shipper": _name(store, load["shipper_id"]), "open": load["status"] in OPEN, "missing": missing(load), "asked": len(store.asked_transporters(load["id"])),
+            "shipper": _name(store, load["shipper_id"]), "open": load["status"] in OPEN, "in_trip": load["status"] in IN_PROGRESS, "missing": missing(load), "asked": len(store.asked_transporters(load["id"])),
             "quotes_open": len(open_quotes), "best": best and {"name": _name(store, best["transporter_id"]), "amount": best["amount"] + best["charges"]},
             "waiting": bool(store.row("SELECT 1 FROM approvals WHERE load_id=? AND status='pending'", load["id"]))}
 
@@ -28,7 +30,7 @@ def summary(store, load: dict) -> dict:
 def card(store, a: dict) -> dict:
     """The approval with the messages it is based on, so the broker can check the price against the original words."""
     quote = store.row("SELECT * FROM quotes WHERE id=?", a["args"].get("quote_id"))
-    ids = [quote and quote["message_id"], ((a["facts"].get("rate_basis") or "").partition(" in ")[2].split() or [None])[0], *a["facts"]["newest_messages"].values()]
+    ids = [quote and quote["message_id"], ((a["facts"].get("rate_basis") or "").partition(" in ")[2].split() or [None])[0], *a["facts"].get("sources", []), *a["facts"]["newest_messages"].values()]
     return {**a, "needs_override": bool(a["needs_override"]), "sources": [store.row(MESSAGE + "WHERE m.id=?", i) for i in dict.fromkeys(ids) if i],
             "facts": {**a["facts"], "messages": [{**m, "name": _name(store, m["to"])} for m in a["facts"]["messages"]]}}
 
@@ -58,6 +60,8 @@ def describe(e: dict) -> str:
         "approval_rejected": lambda: f"{d['approval_id']} rejected" + (f": {d['note']}" if d.get("note") else ""),
         "approval_expired": lambda: f"{d['approval_id']} expired: {d['note']}",
         "broker_alerted": lambda: f"Told you: {d['reason']}",
+        "trip_details_saved": lambda: "Saved " + ", ".join(f"{NEEDED.get(f, 'Expected delivery').lower()} {v}" for f, v in d["values"].items()) + (f" from message {d['message_id']}" if d["message_id"] else ""),
+        "trip_reported": lambda: f"Reported {d['stage'].replace('_', ' ')}" + (f" in message {d['message_id']}" if d.get("message_id") else " by hand"),
         "alert_closed": lambda: "Alert closed",
         "broker_message": lambda: f"Instruction to the agent: {d['text']}",
         "load_resumed": lambda: "Load resumed",
@@ -70,7 +74,7 @@ def describe(e: dict) -> str:
 def one_load(h: Harness, load_id: str) -> dict:
     s = h.store
     trip = s.trip(load_id)
-    return {**summary(s, s.load(load_id)), "usage": h.usage(load_id),
+    return {**summary(s, s.load(load_id)), "progress": trips.view(h, s.load(load_id)), "usage": h.usage(load_id),
             "messages": s.rows(MESSAGE + "WHERE m.load_id=? ORDER BY m.seq", load_id),
             "quotes": [{**q, "name": _name(s, q["transporter_id"])} for q in s.quotes(load_id)],
             "approvals": [card(s, a) for a in s.rows("SELECT * FROM approvals WHERE load_id=? ORDER BY rowid DESC", load_id)],

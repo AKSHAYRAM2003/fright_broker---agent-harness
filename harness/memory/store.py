@@ -14,6 +14,7 @@ from typing import Callable, Optional
 from ..domain.stages import SOURCING
 from ..sensors.evidence import Evidence, from_readings, typed
 from . import erase, stops
+from .trips import TRIP_SCHEMA
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -67,7 +68,7 @@ class Store:
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.execute("PRAGMA secure_delete = ON")  # what is deleted or replaced is overwritten in the file, not just forgotten
         self.db.execute("PRAGMA journal_mode = WAL")  # people can read while the agent writes
-        self.db.executescript(SCHEMA + stops.SCHEMA + erase.SCHEMA)
+        self.db.executescript(SCHEMA + stops.SCHEMA + erase.SCHEMA + TRIP_SCHEMA)
         for table, columns in ADDED.items():
             have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for name, kind in columns.items():

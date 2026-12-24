@@ -2,6 +2,7 @@
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -14,6 +15,7 @@ from ..memory.lock import only_one
 from ..memory.store import Store
 from ..policy.approvals import ApprovalError
 from ..policy.limits import Limits
+from ..runtime import trips
 from ..runtime.harness import Harness
 from . import views
 from .accounts import Accounts, TooManyTries
@@ -61,6 +63,24 @@ class Note(BaseModel):
 
 class Place(BaseModel):
     load_id: str = Short
+
+
+class TripEdit(BaseModel):
+    """Dates are YYYY-MM-DD. Fields left out stay as they are."""
+    model_config = {"extra": "forbid"}
+    vehicle_number: str = Field("", max_length=20)
+    driver_name: str = Field("", max_length=40)
+    driver_phone: str = Field("", max_length=20)
+    fitness: str = Field("", max_length=10)
+    insurance: str = Field("", max_length=10)
+    permit: str = Field("", max_length=10)
+    puc: str = Field("", max_length=10)
+    licence: str = Field("", max_length=10)
+    expected_delivery: str = Field("", max_length=10)
+
+
+class TripStage(BaseModel):
+    stage: Literal["loaded", "on_the_way", "delivered"]
 
 
 class TransporterEdit(BaseModel):
@@ -234,6 +254,18 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
     def cancel(load_id: str, b: Note = Note(), user=Depends(person)):
         with desk(user, load_id, changes=True) as h:
             h.cancel_load(load_id, b.note)
+        return {"ok": True}
+
+    @api.post("/loads/{load_id}/trip")
+    def change_trip(load_id: str, b: TripEdit, user=Depends(person)):
+        with desk(user, load_id, changes=True) as h:
+            trips.save_details(h, load_id, b.model_dump())
+        return {"ok": True}
+
+    @api.post("/loads/{load_id}/stage")
+    def change_stage(load_id: str, b: TripStage, user=Depends(person)):
+        with desk(user, load_id, changes=True) as h:
+            trips.set_stage(h, load_id, b.stage)
         return {"ok": True}
 
     @api.post("/alerts/{seq}/close")

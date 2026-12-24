@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS deletions(seq INTEGER PRIMARY KEY, contact_id TEXT NO
   status TEXT NOT NULL DEFAULT 'waiting', done_at TEXT);
 """
 # Every table is in one of these. A test fails when a new table is in neither.
-CLEANED = {"contacts", "loads", "messages", "media", "approvals", "trips", "wakeups", "transcript", "alerts", "events", "inbox", "notes"}
+CLEANED = {"contacts", "loads", "messages", "media", "approvals", "trips", "wakeups", "transcript", "alerts", "events", "inbox", "notes", "trip_facts"}
 NOT_PERSONAL = {"counters", "quotes", "model_calls", "pauses", "deletions"}
 
 GONE, NAME = "[deleted]", "Deleted person"
@@ -45,7 +45,7 @@ class Finder:
         digits = digits[2:] if digits.startswith("91") and len(digits) == 12 else digits
         any_script = {d: f"[{d}{''.join(k for k, v in VERNACULAR_DIGITS_MAP.items() if v == d)}]" for d in "0123456789"}
         gap = r"[\s().-]{0,3}"
-        self.phone = re.compile(rf"(?<!\d)(?:\+?{any_script['9']}{any_script['1']}{gap}|\+|{any_script['0']})?{gap.join(any_script[d] for d in digits)}(?!\d)")
+        self.phone = re.compile(rf"(?<!\d)(?:\+?{any_script['9']}{any_script['1']}{gap}|\+|{any_script['0']})?{gap.join(any_script[d] for d in digits)}(?!\d)") if digits else re.compile(r"(?!)")  # without a number, nothing matches
         person, business = contact["contact_name"] or "", contact["business_name"] or ""
         self.names = self._pattern([business, person, *old_names])
         # Close to the person, a first or last name alone is enough. Elsewhere it could be somebody else.
@@ -152,18 +152,29 @@ def _old_names(store, contact_id: str) -> tuple:
             *{c["facts"]["transporter"] for c in store.rows("SELECT facts FROM approvals") if c["facts"].get("transporter_id") == contact_id})
 
 
+def _drivers(store, contact_id: str) -> list[Finder]:
+    """The drivers and trucks a transporter gave us, also ones that were replaced. We know them only through this person, so they go too."""
+    given = [c["facts"] for c in store.rows("SELECT facts FROM approvals WHERE tool='assign_driver'") if c["facts"].get("transporter_id") == contact_id]
+    for t in store.rows("SELECT load_id FROM trips WHERE transporter_id=?", contact_id):
+        given.append({f["field"]: f["value"] for f in store.rows("SELECT field, value FROM trip_facts WHERE load_id=?", t["load_id"])})
+    return [Finder({"phone": g.get("driver_phone") or "", "contact_name": g.get("driver_name"), "business_name": g.get("vehicle_number")}) for g in given]
+
+
 def _erase(store, d: dict):
     me = store.contact(d["contact_id"])
     find, loads = Finder(me, _old_names(store, me["id"])), {l["id"]: l for l in _loads(store, me["id"])}
     mine = {me["id"], *(r["id"] for r in store.rows("SELECT id FROM messages WHERE contact_id=?", me["id"])), *(q["id"] for q in store.rows("SELECT id FROM quotes WHERE transporter_id=?", me["id"]))}
     ids = lambda data: set(ID.findall(json.dumps(data, ensure_ascii=False)))
-    cards = store.rows("SELECT * FROM approvals")
+    cards, drivers = store.rows("SELECT * FROM approvals"), _drivers(store, me["id"])
     mine |= {c["id"] for c in cards if ids([c["args"], c["facts"]]) & mine}
 
     def clean(data, load_id, about=()):
         """Theirs if it names them, or names nobody and is on one of their loads."""
         seen = ids([data, *about])
-        return find.clean(data, bool(seen & mine) or (load_id in loads and not seen), load_id in loads)
+        data = find.clean(data, bool(seen & mine) or (load_id in loads and not seen), load_id in loads)
+        for driver in drivers if load_id in loads else ():
+            data = driver.clean(data, False, True)
+        return data
 
     for c in cards:
         _change(store, "approvals", "id", c, **{k: clean(c[k], c["load_id"], [c["id"]]) for k in ("args", "facts", "warnings", "note")})
@@ -172,11 +183,15 @@ def _erase(store, d: dict):
     for w in store.rows("SELECT * FROM wakeups"):
         dropped = {"status": "cancelled"} if w["status"] == "pending" and ids(w["data"]) & mine else {}
         _change(store, "wakeups", "seq", w, data=clean(w["data"], w["load_id"]), **dropped)
+    store.db.execute("DELETE FROM trip_facts WHERE load_id IN (SELECT load_id FROM trips WHERE transporter_id=?)", (me["id"],))
     _transcripts(store, find, loads)
     _alerts(store, clean, loads, lambda a: bool(ids(a["reason"]) & mine))
     _events(store, clean)
     for m in store.rows("SELECT * FROM messages WHERE contact_id!=?", me["id"]):
-        _change(store, "messages", "id", m, text=find.scrub(m["text"], m["load_id"] in loads))
+        text = find.scrub(m["text"], m["load_id"] in loads)
+        for driver in drivers if m["load_id"] in loads else ():
+            text = driver.scrub(text, near=True)
+        _change(store, "messages", "id", m, text=text)
     for m in store.rows("SELECT d.message_id, d.load_id, d.caption, d.readings FROM media d JOIN messages m ON m.id=d.message_id WHERE m.contact_id!=?", me["id"]):
         near = m["load_id"] in loads
         _change(store, "media", "message_id", m, caption=find.scrub(m["caption"], near), readings=[find.scrub(r, near) for r in m["readings"]])

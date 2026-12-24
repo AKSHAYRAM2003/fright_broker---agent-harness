@@ -5,6 +5,8 @@ from .state_machine import LoadStateMachine
 SOURCING = {LoadStatus.RFQ_DISPATCHED.value, LoadStatus.QUOTES_RECEIVED.value, LoadStatus.PENDING_BROKER_APPROVAL.value}
 BEFORE_SOURCING = {LoadStatus.INQUIRY_RECEIVED.value, LoadStatus.INQUIRY_INCOMPLETE.value}
 OPEN = SOURCING | BEFORE_SOURCING
+TRIP = [s.value for s in (LoadStatus.BOOKED, LoadStatus.DRIVER_ASSIGNED, LoadStatus.LOADING_COMPLETED, LoadStatus.IN_TRANSIT, LoadStatus.DELIVERED)]  # in order
+IN_PROGRESS = set(TRIP[:-1])  # booked, and delivery not reported yet
 
 
 def move(store, load_id: str, to: LoadStatus):
