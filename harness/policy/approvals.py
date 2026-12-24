@@ -7,6 +7,9 @@ from ..domain.stages import move
 from ..sensors.numbers import redact_phones
 
 
+NOT_FOR_THE_AGENT = {"remind_shipper"}  # decided cards the agent has nothing to do with
+
+
 class ApprovalError(Exception):
     pass
 
@@ -70,7 +73,7 @@ def decide(store, registry, approval_id: str, approve: bool, override: bool, not
             raise ApprovalError(f"No approval {approval_id}.")
         load_id = card["load_id"]
         expired = expire_stale(store, registry, load_id)
-        if approval_id in expired:
+        if approval_id in expired and card["tool"] not in NOT_FOR_THE_AGENT:
             store.wake(load_id, "approval_expired", {"approval_id": approval_id, "tool": card["tool"]})
     # The expiry above is saved even though the decision is refused.
     with store.tx():
@@ -83,7 +86,8 @@ def decide(store, registry, approval_id: str, approve: bool, override: bool, not
             if card["tool"] == "book_transporter":
                 store.update("quotes", "id", card["args"]["quote_id"], status="rejected")
             settle_stage(store, load_id)
-            store.wake(load_id, "broker_decision", {"approval_id": approval_id, "tool": card["tool"], "decision": "rejected", "note": redact_phones(note)})
+            if card["tool"] not in NOT_FOR_THE_AGENT:
+                store.wake(load_id, "broker_decision", {"approval_id": approval_id, "tool": card["tool"], "decision": "rejected", "note": redact_phones(note)})
             return
         if card["needs_override"] and not override:
             raise ApprovalError("This is below your margin limit. Approve again with override if you really want it. " + " ".join(card["warnings"]))
@@ -92,5 +96,5 @@ def decide(store, registry, approval_id: str, approve: bool, override: bool, not
         registry.execute_approved(store, card)
         # Any other open card was made before this decision, so the broker should see it afresh.
         close_all(store, load_id, f"you approved {approval_id} after this card was made")
-        if card["tool"] != "book_transporter":
+        if card["tool"] not in {"book_transporter", *NOT_FOR_THE_AGENT}:
             store.wake(load_id, "broker_decision", {"approval_id": approval_id, "tool": card["tool"], "decision": "approved and sent", "note": redact_phones(note)})

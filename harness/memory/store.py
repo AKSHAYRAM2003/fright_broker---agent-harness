@@ -13,7 +13,7 @@ from typing import Callable, Optional
 
 from ..domain.stages import SOURCING
 from ..sensors.evidence import Evidence, from_readings, typed
-from . import erase, stops
+from . import erase, money, proofs, stops
 from .trips import TRIP_SCHEMA
 
 SCHEMA = """
@@ -49,7 +49,7 @@ CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELE
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 """
 ADDED = {"approvals": {"decided_by": "TEXT"}, "media": {"remote_id": "TEXT"}, "contacts": {"deleted_at": "TEXT"}}  # columns that files made by an older version may lack
-JSON_COLUMNS = {"lanes", "args", "facts", "warnings", "terms", "data", "readings"}
+JSON_COLUMNS = {"lanes", "args", "facts", "warnings", "terms", "data", "readings", "problems"}
 
 
 def normalize_phone(phone: str) -> str:
@@ -68,7 +68,7 @@ class Store:
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.execute("PRAGMA secure_delete = ON")  # what is deleted or replaced is overwritten in the file, not just forgotten
         self.db.execute("PRAGMA journal_mode = WAL")  # people can read while the agent writes
-        self.db.executescript(SCHEMA + stops.SCHEMA + erase.SCHEMA + TRIP_SCHEMA)
+        self.db.executescript(SCHEMA + stops.SCHEMA + erase.SCHEMA + TRIP_SCHEMA + proofs.SCHEMA + money.SCHEMA)
         for table, columns in ADDED.items():
             have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for name, kind in columns.items():

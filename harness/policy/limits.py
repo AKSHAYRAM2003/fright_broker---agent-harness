@@ -21,6 +21,13 @@ class Limits:
     loading_grace_minutes: int = 120  # after the pickup time, before the app asks whether the truck is loaded
     trip_update_hours: int = 12  # without news, while loaded or travelling, or when the pickup time is not known
     answer_wait_minutes: int = 120  # after asking, before the broker is told there is no answer
+    proof_wait_minutes: int = 120  # after delivery, before the app asks for the receipt again. Once they have answered: trip_update_hours
+    shipper_payment_days: int = 15  # the shipper's payment is due this long after delivery
+    shipper_reminder_after_days: int = 2  # overdue by this much, before a reminder to the shipper is put forward
+    shipper_reminder_every_days: int = 4  # between two such cards
+    shipper_reminders: int = 3  # cards per load; after that the broker calls
+    remind_again_hours: int = 24  # a decision on a proof that the broker closed without deciding comes back after this
+    payment_again_hours: int = 72  # the same for an unpaid amount
     delivery_by: time = time(20, 0)  # on the expected delivery day
     quiet_from: time = time(21, 0)
     quiet_until: time = time(8, 0)

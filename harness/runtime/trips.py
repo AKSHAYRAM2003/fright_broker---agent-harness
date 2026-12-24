@@ -8,31 +8,40 @@ from typing import Optional
 
 from ..domain.papers import NEEDED, PAPERS, plate_key
 from ..domain.schemas import LoadStatus
-from ..domain.stages import IN_PROGRESS, OPEN, TRIP, move
-from ..memory import stops, trips
+from ..domain.stages import AFTER, HAS_TRIP, IN_PROGRESS, OPEN, TRIP, move
+from ..memory import proofs, stops, trips
 from ..policy import approvals
 from ..policy.limits import IST
 from ..sensors.documents import plates
 from ..sensors.lexicon import detect_vehicle_category, extract_weight_tonnes
 from ..sensors.numbers import mobiles
+from ..sensors.proof import about_payment, after_delivery
 from ..tools.trip import STAGES, advance, checked_name
+from .delivery import ask_for_receipt
 
-BOOKED, ASSIGNED, LOADED, TRAVELLING = TRIP[:4]
+BOOKED, ASSIGNED, LOADED, TRAVELLING, DELIVERED = TRIP
+WATCHED = {*IN_PROGRESS, DELIVERED}
 ENQUIRY = ("need", "require", "chahiye", "bhejna", "bhejni", "चाहिए", "भेजना", "ಬೇಕು")
-_RESETS = """kind IN ('stage_changed','broker_message','load_resumed','approval_rejected') OR (kind='trip_details_saved' AND json_extract(data,'$.message_id') IS NULL)
+_RESETS = """kind IN ('stage_changed','broker_message','load_resumed','approval_rejected','receipt_refused') OR (kind='trip_details_saved' AND json_extract(data,'$.message_id') IS NULL)
   OR (kind='alert_closed' AND json_extract(data,'$.alert') IN ('trip_silent','trip_late'))"""
 
 
+_AFTER = "(" + ",".join(f"'{s}'" for s in sorted(AFTER)) + ")"
+
+
 # --- which trip a message is about -----------------------------------------------
-def of_transporter(store, contact_id: str, mine: list[str], text: str, reply_to: Optional[str]) -> Optional[str]:
+def of_transporter(store, contact_id: str, mine: list[str], text: str, reply_to: Optional[str], media=None) -> Optional[str]:
     """`mine` are the open enquiries and running trips of this transporter. Nothing is guessed: unclear means the broker is asked."""
+    done = [r["load_id"] for r in store.rows(f"SELECT t.load_id, l.status FROM trips t JOIN loads l ON l.id=t.load_id WHERE t.transporter_id=? AND l.status IN {_AFTER}", contact_id)]
     if (answered := _answered(store, contact_id, reply_to)) and (answered in mine or _delivered(store, answered, contact_id)):
         return answered
+    photo = media and media.kind == "image"
+    if photo or after_delivery(text):  # it may be about a load that has arrived
+        mine = [*mine, *(i for i in done if not photo or store.load(i)["status"] == DELIVERED)] or done
     if len(mine) > 1 and (seen := plates(text)):
         about = [i for i in mine if plate_key(trips.values(store, i).get("vehicle_number", "")) in seen]
         mine = about if len(about) == 1 else mine
-    if not mine:
-        mine = [r["load_id"] for r in store.rows("SELECT t.load_id FROM trips t JOIN loads l ON l.id=t.load_id WHERE t.transporter_id=? AND l.status=?", contact_id, LoadStatus.DELIVERED.value)]
+    mine = mine or done
     return mine[0] if len(mine) == 1 else None
 
 
@@ -42,8 +51,14 @@ def of_shipper(store, contact_id: str, text: str, media, reply_to: Optional[str]
     running = [l["id"] for l in mine if l["status"] in IN_PROGRESS]
     if (answered := _answered(store, contact_id, reply_to)) and (answered in running or _delivered(store, answered)):
         return True, answered
-    low = text.lower()
-    if not running or media or any(l["status"] in OPEN for l in mine) or any(w in low for w in ENQUIRY) or extract_weight_tonnes(text) or detect_vehicle_category(text):
+    low, enquiring = text.lower(), any(l["status"] in OPEN for l in mine)
+    if media or any(w in low for w in ENQUIRY) or extract_weight_tonnes(text) or detect_vehicle_category(text):
+        return False, None
+    done = [l["id"] for l in mine if l["status"] in AFTER]
+    if done and (after_delivery(text) or not enquiring and about_payment(text)):
+        about = [*running, *done]
+        return True, about[0] if len(about) == 1 and not enquiring else None
+    if not running or enquiring:
         return False, None
     return True, running[0] if len(running) == 1 else None
 
@@ -54,7 +69,7 @@ def _answered(store, contact_id: str, reply_to: Optional[str]) -> Optional[str]:
 
 
 def _delivered(store, load_id: str, transporter_id: Optional[str] = None) -> bool:
-    return store.load(load_id)["status"] == LoadStatus.DELIVERED.value and transporter_id in (None, store.trip(load_id)["transporter_id"])
+    return store.load(load_id)["status"] in AFTER and transporter_id in (None, store.trip(load_id)["transporter_id"])
 
 
 # --- silence and lateness -----------------------------------------------------------
@@ -95,6 +110,11 @@ def next_check(store, limits, load: dict) -> Check:
         grace = timedelta(minutes=limits.loading_grace_minutes)
         return Check("news that the truck is loaded", max(quiet, loading) + grace if loading else quiet + timedelta(hours=limits.trip_update_hours),
                      loading and loading + grace + wait, f"loading was due {loading and _say(loading)} and has not been reported")
+    if status == DELIVERED:
+        if proofs.in_review(store, load["id"]) or store.unread_media(load["id"], trip["transporter_id"]):
+            return Check("your decision on the delivery receipt", None)
+        answered = word and word["created_at"] > proofs.stage_time(store, load["id"], DELIVERED)
+        return Check("a photo of the signed and stamped delivery receipt (POD)", quiet + (timedelta(hours=limits.trip_update_hours) if answered else timedelta(minutes=limits.proof_wait_minutes)))
     ask = quiet + timedelta(hours=limits.trip_update_hours)
     if delivery and quiet < delivery:
         ask = min(ask, delivery)
@@ -104,7 +124,7 @@ def next_check(store, limits, load: dict) -> Check:
 
 def watch(h) -> None:
     """Looks at every running trip. One that breaks stops itself only."""
-    for load in h.store.rows(f"SELECT * FROM loads WHERE status IN ({','.join('?' * len(IN_PROGRESS))}) ORDER BY rowid", *sorted(IN_PROGRESS)):
+    for load in h.store.rows(f"SELECT * FROM loads WHERE status IN ({','.join('?' * len(WATCHED))}) ORDER BY rowid", *sorted(WATCHED)):
         try:
             with h.store.tx():
                 _look(h, load)
@@ -120,7 +140,7 @@ def _look(h, load: dict) -> None:
     name = carrier["business_name"]
     if check.late_at and now >= check.late_at:
         _once(s, load_id, "trip_late", f"This trip is late: {check.late}.")
-    if load["status"] != BOOKED and (expired := [x for x in trips.paper_problems(s, load) if " expired on " in x]):
+    if load["status"] not in (BOOKED, DELIVERED) and (expired := [x for x in trips.paper_problems(s, load) if " expired on " in x]):
         _once(s, load_id, "papers", f"Papers ran out during the trip. {' '.join(expired)}")
     if not check.ask_at or now < check.ask_at:
         s.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind='trip_silent' AND status='open'", (load_id,))
@@ -199,6 +219,8 @@ def set_stage(h, load_id: str, stage: str) -> None:
         if stage not in STAGES or TRIP.index(STAGES[stage].value) <= TRIP.index(load["status"]):
             raise ValueError("The trip is already past that.")
         advance(h.store, load_id, stage)
+        if stage == "delivered":
+            ask_for_receipt(h.store, load_id)
 
 
 # --- what the dashboard shows ----------------------------------------------------------------
@@ -206,13 +228,13 @@ def view(h, load: dict) -> Optional[dict]:
     """Everything known about the trip, for the broker only: it includes the driver's phone."""
     s = h.store
     trip = s.trip(load["id"])
-    if not trip or load["status"] not in TRIP:
+    if not trip or load["status"] not in HAS_TRIP:
         return None
     known, reached, running = trips.facts(s, load["id"]), {}, load["status"] in IN_PROGRESS
     for e in s.rows("SELECT data, created_at FROM events WHERE load_id=? AND kind='stage_changed' ORDER BY seq", load["id"]):
         if e["data"]["to"] in TRIP:
             reached = {k: v for k, v in reached.items() if TRIP.index(k) < TRIP.index(e["data"]["to"])} | {e["data"]["to"]: e["created_at"]}
-    check = running and next_check(s, h.limits, load)
+    check = load["status"] in WATCHED and next_check(s, h.limits, load)
     numbers = dict.fromkeys(n for m in s.rows("SELECT * FROM messages WHERE load_id=? AND contact_id=? AND direction='in' AND created_at>=? ORDER BY seq", load["id"], trip["transporter_id"], trip["created_at"])
                             for text, _ in trips.said(s, m) for n in mobiles(text)) if "driver_phone" not in known else {}
     today = h.clock().astimezone(IST).date().isoformat()

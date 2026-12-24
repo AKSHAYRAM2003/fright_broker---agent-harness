@@ -2,9 +2,10 @@
 from ..domain.schemas import VehicleCategory
 from ..domain.sourcing import VEHICLE_DISPLAY_NAMES
 from ..domain.papers import NEEDED
-from ..domain.stages import IN_PROGRESS, OPEN
+from ..domain.settlement import LINES
+from ..domain.stages import AFTER, IN_PROGRESS, OPEN
 from ..memory import stops
-from ..runtime import trips
+from ..runtime import delivery, trips
 from ..runtime.harness import Harness
 from ..tools.freight import missing, rupees
 
@@ -22,7 +23,7 @@ def summary(store, load: dict) -> dict:
     best = min(open_quotes, key=lambda q: q["amount"] + q["charges"], default=None)
     return {**{k: load[k] for k in ("id", "status", "origin", "destination", "weight_tonnes", "vehicle", "material", "pickup", "customer_rate", "rate_basis", "held", "created_at")},
             "vehicle_name": load["vehicle"] and VEHICLE_DISPLAY_NAMES[VehicleCategory(load["vehicle"])],
-            "shipper": _name(store, load["shipper_id"]), "open": load["status"] in OPEN, "in_trip": load["status"] in IN_PROGRESS, "missing": missing(load), "asked": len(store.asked_transporters(load["id"])),
+            "shipper": _name(store, load["shipper_id"]), "open": load["status"] in OPEN, "in_trip": load["status"] in IN_PROGRESS, "to_close": load["status"] in AFTER, "missing": missing(load), "asked": len(store.asked_transporters(load["id"])),
             "quotes_open": len(open_quotes), "best": best and {"name": _name(store, best["transporter_id"]), "amount": best["amount"] + best["charges"]},
             "waiting": bool(store.row("SELECT 1 FROM approvals WHERE load_id=? AND status='pending'", load["id"]))}
 
@@ -62,6 +63,15 @@ def describe(e: dict) -> str:
         "broker_alerted": lambda: f"Told you: {d['reason']}",
         "trip_details_saved": lambda: "Saved " + ", ".join(f"{NEEDED.get(f, 'Expected delivery').lower()} {v}" for f, v in d["values"].items()) + (f" from message {d['message_id']}" if d["message_id"] else ""),
         "trip_reported": lambda: f"Reported {d['stage'].replace('_', ' ')}" + (f" in message {d['message_id']}" if d.get("message_id") else " by hand"),
+        "receipt_read": lambda: f"Read the delivery receipt {d['message_id']}: " + (" ".join(d["problems"]) or "nothing wrong found") if isinstance(d["problems"], list) else f"Read the delivery receipt {d['message_id']}",
+        "receipt_verified": lambda: f"Delivery receipt {d['message_id']} verified by the app",
+        "receipt_accepted": lambda: (f"Delivery receipt {d['message_id']} accepted" if d.get("message_id") else "Damage settled") + (f": {d['note']}" if d.get("note") else ""),
+        "receipt_refused": lambda: "Asked for a new delivery receipt" + (f": {d['note']}" if d.get("note") else ""),
+        "damage_mentioned": lambda: f"Damage or shortage mentioned in {d['message_id']}",
+        "payment_recorded": lambda: f"{LINES[d['line']]}: {rupees(d['amount'])} marked as paid" + (", more than was owed" if d["above_owed"] else "") + (f". {d['note']}" if d.get("note") else ""),
+        "payment_removed": lambda: f"{LINES[d['line']]}: {rupees(d['amount'])} removed" + (f". {d['note']}" if d.get("note") else ""),
+        "load_closed": lambda: ("Closed by hand" if d["by_hand"] else "Closed: receipt verified and everything paid") + (f": {d['note']}" if d.get("note") else ""),
+        "load_reopened": lambda: "Opened again, because a payment was removed",
         "alert_closed": lambda: "Alert closed",
         "broker_message": lambda: f"Instruction to the agent: {d['text']}",
         "load_resumed": lambda: "Load resumed",
@@ -74,7 +84,7 @@ def describe(e: dict) -> str:
 def one_load(h: Harness, load_id: str) -> dict:
     s = h.store
     trip = s.trip(load_id)
-    return {**summary(s, s.load(load_id)), "progress": trips.view(h, s.load(load_id)), "usage": h.usage(load_id),
+    return {**summary(s, s.load(load_id)), "progress": trips.view(h, s.load(load_id)), "settlement": delivery.view(h, s.load(load_id)), "usage": h.usage(load_id),
             "messages": s.rows(MESSAGE + "WHERE m.load_id=? ORDER BY m.seq", load_id),
             "quotes": [{**q, "name": _name(s, q["transporter_id"])} for q in s.quotes(load_id)],
             "approvals": [card(s, a) for a in s.rows("SELECT * FROM approvals WHERE load_id=? ORDER BY rowid DESC", load_id)],

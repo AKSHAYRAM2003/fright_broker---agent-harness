@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS deletions(seq INTEGER PRIMARY KEY, contact_id TEXT NO
   status TEXT NOT NULL DEFAULT 'waiting', done_at TEXT);
 """
 # Every table is in one of these. A test fails when a new table is in neither.
-CLEANED = {"contacts", "loads", "messages", "media", "approvals", "trips", "wakeups", "transcript", "alerts", "events", "inbox", "notes", "trip_facts"}
+CLEANED = {"contacts", "loads", "messages", "media", "approvals", "trips", "wakeups", "transcript", "alerts", "events", "inbox", "notes", "trip_facts", "proofs", "damage_notes", "payments"}
 NOT_PERSONAL = {"counters", "quotes", "model_calls", "pauses", "deletions"}
 
 GONE, NAME = "[deleted]", "Deleted person"

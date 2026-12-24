@@ -266,11 +266,11 @@ def record_trip_stage(ctx: Context, a: TripStage):
         ctx.store.alert(ctx.load_id, "trip", f"{name} wrote about vehicle {', '.join(sorted(seen))} ({m['id']}), which is not the one assigned.")
         raise ToolError("That message is about another vehicle. The broker has been told.")
     advance(ctx.store, ctx.load_id, a.stage, message_id=m["id"])
-    return {"stage": a.stage}
+    return {"stage": a.stage, **({"next": "Unless they sent it already, ask them now for a clear photo of the signed and stamped delivery receipt (POD)."} if a.stage == "delivered" else {})}
 
 
 TRIP_TOOLS = [
-    Tool("record_trip_details", "After booking: save vehicle, driver, paper expiry dates or delivery day the transporter wrote. Leave out what is not there.", TripDetails, record_trip_details),
-    Tool("assign_driver", "Ask the broker to approve the saved vehicle and driver. Needs every detail and unexpired papers.", NoArgs, propose_assignment, do_assignment),
-    Tool("record_trip_stage", "Save that the trip is loaded, on the way or delivered, when the transporter says it has happened.", TripStage, record_trip_stage),
+    Tool("record_trip_details", "After booking: save vehicle, driver, paper expiry dates or delivery day the transporter wrote. Leave out what is not there.", TripDetails, record_trip_details, stages=IN_PROGRESS),
+    Tool("assign_driver", "Ask the broker to approve the saved vehicle and driver. Needs every detail and unexpired papers.", NoArgs, propose_assignment, do_assignment, stages={LoadStatus.BOOKED.value}),
+    Tool("record_trip_stage", "Save that the trip is loaded, on the way or delivered, when the transporter says it has happened.", TripStage, record_trip_stage, stages=IN_PROGRESS),
 ]

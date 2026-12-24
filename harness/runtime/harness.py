@@ -7,7 +7,7 @@ from typing import Optional
 
 from ..channels.base import ChannelError, MaybeSent
 from ..domain.schemas import LoadStatus
-from ..domain.stages import IN_PROGRESS, OPEN, SOURCING, move
+from ..domain.stages import AFTER, IN_PROGRESS, OPEN, SOURCING, move
 from ..memory import erase, stops
 from ..memory.store import normalize_phone
 from ..model.base import Media, ModelError
@@ -15,9 +15,10 @@ from ..policy import approvals
 from ..policy.limits import IST, Limits
 from ..sensors.numbers import redact_phones
 from ..tools.freight import TOOLS, snapshot
+from ..tools.payment import PAYMENT_TOOLS
 from ..tools.registry import ToolRegistry
 from ..tools.trip import TRIP_TOOLS
-from . import trips
+from . import delivery, trips
 from .context import fit
 from .media import NAMES, read_waiting
 
@@ -29,7 +30,7 @@ class Harness:
         """With `worker=False` it only saves what a person did. The one worker for this database sends messages and runs the agent."""
         self.worker = worker
         self.store, self.model, self.channel, self.clock, self.limits = store, model, channel, clock, limits
-        self.registry = ToolRegistry([*TOOLS, *TRIP_TOOLS, *more_tools], limits)
+        self.registry = ToolRegistry([*TOOLS, *TRIP_TOOLS, *PAYMENT_TOOLS, *more_tools], limits)
         for problem in tool_problems:
             store.alert(None, "tool", f"An outside tool is switched off. {problem}")
         if worker:
@@ -113,8 +114,8 @@ class Harness:
         """The broker lets a held load continue."""
         with self.store.tx():
             load = self.store.load(load_id)
-            if load["status"] == LoadStatus.CANCELLED.value:
-                raise ValueError(f"{load_id} was cancelled.")
+            if load["status"] in (LoadStatus.CANCELLED.value, LoadStatus.CLOSED.value):
+                raise ValueError(f"{load_id} was {load['status'].lower()}.")
             self.store.update("loads", "id", load_id, held=None, retry_at=None, token_budget=max(self.budget(load), load["tokens_used"] + extra_tokens))
             self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind IN ('held','model')", (load_id,))
             self.store.event(load_id, "load_resumed")
@@ -122,8 +123,9 @@ class Harness:
     def cancel_load(self, load_id: str, note: str = ""):
         """The broker drops a load. Nobody is messaged."""
         with self.store.tx():
-            if self.store.load(load_id)["status"] in (LoadStatus.IN_TRANSIT.value, LoadStatus.DELIVERED.value):
-                raise ValueError("The goods are already on the way, so this load cannot be cancelled.")
+            status = self.store.load(load_id)["status"]
+            if status in {LoadStatus.IN_TRANSIT.value, LoadStatus.CLOSED.value, *AFTER}:
+                raise ValueError("This load is closed." if status == LoadStatus.CLOSED.value else "The goods are already on the way or delivered, so this load cannot be cancelled." + (" You can close it." if status in AFTER else ""))
             move(self.store, load_id, LoadStatus.CANCELLED)
             approvals.close_all(self.store, load_id, "the load was cancelled")
             self.store.stop_waiting(load_id)
@@ -179,12 +181,14 @@ class Harness:
         self._flush()
         erase.process(self.store)
         read_waiting(self)
+        delivery.watch(self)
         trips.watch(self)
         while load_id := self._next_load():
             try:
                 self._wake_and_run(load_id)
             except Exception as e:  # a bug must stop this load only, and be visible
                 self.crashed(load_id, e)
+            delivery.watch(self)  # the agent may just have saved that the load is delivered
             self._flush()
             erase.process(self.store)
 
@@ -205,7 +209,7 @@ class Harness:
         mine = [l["id"] for l in s.rows("SELECT * FROM loads ORDER BY rowid") if
                 (l["status"] in SOURCING and contact["id"] in s.asked_transporters(l["id"]))
                 or (l["status"] in IN_PROGRESS and s.trip(l["id"])["transporter_id"] == contact["id"])]
-        return trips.of_transporter(s, contact["id"], mine, text, reply_to)
+        return trips.of_transporter(s, contact["id"], mine, text, reply_to, media)
 
     # --- the loop -------------------------------------------------------
     @staticmethod
@@ -216,7 +220,7 @@ class Harness:
         if stops.ai_stopped(self.store, self.limits):
             return None
         now = self.store.now()
-        for load in self.store.rows("SELECT * FROM loads WHERE held IS NULL AND (retry_at IS NULL OR retry_at<=?) ORDER BY rowid", now):
+        for load in self.store.rows("SELECT * FROM loads WHERE held IS NULL AND status!='CLOSED' AND (retry_at IS NULL OR retry_at<=?) ORDER BY rowid", now):
             due = self.store.row("SELECT 1 FROM wakeups WHERE load_id=? AND status='pending' AND due_at<=?", load["id"], now)
             if due or self._unfinished(self.store.transcript(load["id"])):
                 return load["id"]
@@ -249,7 +253,7 @@ class Harness:
                 return
             messages = [{"role": "system", "content": PROMPT}, *fit(self.store.transcript(load_id), self.limits.context_tokens)]
             try:
-                reply = self.model.complete(messages, self.registry.schemas())
+                reply = self.model.complete(messages, self.registry.schemas(load["status"]))
             except ModelError as e:
                 with self.store.tx():
                     self.store.model_used(load_id, "agent", *e.wasted)

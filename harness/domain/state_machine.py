@@ -60,11 +60,14 @@ class LoadStateMachine:
         },
         LoadStatus.DELIVERED: {
             LoadStatus.POD_VERIFIED,
+            LoadStatus.CLOSED,          # Broker closed it by hand, without a proof
         },
         LoadStatus.POD_VERIFIED: {
             LoadStatus.CLOSED,
         },
-        LoadStatus.CLOSED: set(),
+        LoadStatus.CLOSED: {
+            LoadStatus.POD_VERIFIED,    # A payment that closed it was recorded by mistake
+        },
         LoadStatus.CANCELLED: set(),
     }
 

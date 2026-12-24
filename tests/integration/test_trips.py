@@ -472,8 +472,8 @@ def test_silence_on_the_road_and_a_late_delivery(make, clock):
     assert "delivery was expected 8 Jan, 08:00 PM" in alerts(h, "trip_late")[0]
     trips.set_stage(h, "L1", "delivered")
     calls = h.model.calls
-    later(h, clock, days=3)
-    assert h.model.calls == calls
+    later(h, clock, minutes=1)
+    assert h.model.calls == calls + 1  # it asks for the receipt; test_delivery.py covers the rest
 
 
 def test_nobody_is_asked_at_night(make, clock):
@@ -614,7 +614,7 @@ def test_the_practice_agent_takes_a_trip_to_delivered(make, clock):
     later(h, clock, hours=24)
     assert "delivered?" in h.channel.sent[-1]["text"]
     hear(h, "delivered")
-    assert status(h) == "DELIVERED" and not h.alerts()
+    assert status(h) == "DELIVERED" and [a["kind"] for a in h.alerts()] == ["advance_due"]
 
 
 def test_the_practice_agent_refuses_expired_papers(make):
