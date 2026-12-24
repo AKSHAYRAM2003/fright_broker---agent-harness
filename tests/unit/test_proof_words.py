@@ -99,3 +99,13 @@ def test_the_stamp_rule_uses_what_was_counted():
 
 def test_what_is_owed_comes_from_the_booking():
     assert owed(46000, 500, 52000) == {"advance": 32200, "balance": 13840, "shipper": 52000, "tds": 460}
+
+
+@pytest.mark.parametrize("line", ["Damage / shortage, if any: NIL", "Damage/Shortage , (if any) - nil", "Shortage, if any NIL"])
+def test_a_printed_form_with_a_comma_and_nothing_written_is_clean(line):
+    assert not damage(line) and problems(CLEAN.replace("Damage / shortage if any: NIL", line)) == []
+
+
+@pytest.mark.parametrize("line", ["Damage / shortage, if any: 2 boxes", "Damage, if any: no 4 box broken", "Damage, shortage"])
+def test_the_comma_does_not_hide_real_damage(line):
+    assert damage(line)

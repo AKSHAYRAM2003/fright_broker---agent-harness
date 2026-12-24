@@ -4,7 +4,7 @@ from ..domain.sourcing import VEHICLE_DISPLAY_NAMES
 from ..domain.papers import NEEDED
 from ..domain.settlement import LINES
 from ..domain.stages import AFTER, IN_PROGRESS, OPEN
-from ..memory import stops
+from ..memory import proofs, stops
 from ..runtime import delivery, trips
 from ..runtime.harness import Harness
 from ..tools.freight import missing, rupees
@@ -23,7 +23,7 @@ def summary(store, load: dict) -> dict:
     best = min(open_quotes, key=lambda q: q["amount"] + q["charges"], default=None)
     return {**{k: load[k] for k in ("id", "status", "origin", "destination", "weight_tonnes", "vehicle", "material", "pickup", "customer_rate", "rate_basis", "held", "created_at")},
             "vehicle_name": load["vehicle"] and VEHICLE_DISPLAY_NAMES[VehicleCategory(load["vehicle"])],
-            "shipper": _name(store, load["shipper_id"]), "open": load["status"] in OPEN, "in_trip": load["status"] in IN_PROGRESS, "to_close": load["status"] in AFTER, "missing": missing(load), "asked": len(store.asked_transporters(load["id"])),
+            "shipper": _name(store, load["shipper_id"]), "open": load["status"] in OPEN, "in_trip": load["status"] in IN_PROGRESS, "to_close": load["status"] in AFTER, "receipt_waiting": bool(proofs.in_review(store, load["id"]) or proofs.open_damage(store, load["id"])) and load["status"] in AFTER, "missing": missing(load), "asked": len(store.asked_transporters(load["id"])),
             "quotes_open": len(open_quotes), "best": best and {"name": _name(store, best["transporter_id"]), "amount": best["amount"] + best["charges"]},
             "waiting": bool(store.row("SELECT 1 FROM approvals WHERE load_id=? AND status='pending'", load["id"]))}
 
@@ -62,6 +62,7 @@ def describe(e: dict) -> str:
         "approval_expired": lambda: f"{d['approval_id']} expired: {d['note']}",
         "broker_alerted": lambda: f"Told you: {d['reason']}",
         "trip_details_saved": lambda: "Saved " + ", ".join(f"{NEEDED.get(f, 'Expected delivery').lower()} {v}" for f, v in d["values"].items()) + (f" from message {d['message_id']}" if d["message_id"] else ""),
+        "driver_deleted": lambda: "Deleted a driver's details",
         "trip_reported": lambda: f"Reported {d['stage'].replace('_', ' ')}" + (f" in message {d['message_id']}" if d.get("message_id") else " by hand"),
         "receipt_read": lambda: f"Read the delivery receipt {d['message_id']}: " + (" ".join(d["problems"]) or "nothing wrong found") if isinstance(d["problems"], list) else f"Read the delivery receipt {d['message_id']}",
         "receipt_verified": lambda: f"Delivery receipt {d['message_id']} verified by the app",

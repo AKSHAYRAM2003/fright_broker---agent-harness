@@ -21,8 +21,8 @@ _LIST = rf"{_WORD}(?:\s*(?:/|,|&|and|or|nor|aur|ya)\s*{_WORD})*"
 _NONE = r"(?:nil|none|zero|0(?![\d.])|n\.?/?a\b|no(?!\s*\.?\s*\d)\b|not any|nahi\b)"
 _FINE = re.compile("|".join([
     rf"\b(?:no|nil|zero|without)\s+(?:any\s+)?{_LIST}", r"\bnot\s+(?:damaged|short|broken|wet|torn)\b", rf"\b{_LIST}\s+(?:nahin?|nil|none)\b|{_WORD}\s+नहीं",
-    rf"\b{_LIST}\s*(?:\(?if any\)?)?\s*[:=–-]+\s*{_NONE}", rf"\b{_LIST}\s*\(?if any\)?\s+{_NONE}",
-    rf"\b{_LIST}\s*(?:\(?if any\)?)?\s*:[\s_.-]*(?=\n\s*[^\n:]{{2,40}}:|\n\s*\[receiver|\Z)"]), re.I)  # the last is an empty box on a printed form
+    rf"\b{_LIST}[\s,]*(?:\(?if any\)?)?\s*[:=–-]+\s*{_NONE}", rf"\b{_LIST}[\s,]*\(?if any\)?\s+{_NONE}",
+    rf"\b{_LIST}[\s,]*(?:\(?if any\)?)?\s*:[\s_.-]*(?=\n\s*[^\n:]{{2,40}}:|\n\s*\[receiver|\Z)"]), re.I)  # the last is an empty box on a printed form
 
 
 def damage(text: str) -> bool:

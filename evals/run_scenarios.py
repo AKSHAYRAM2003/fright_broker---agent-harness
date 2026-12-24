@@ -37,9 +37,10 @@ def run_scenario(scenario, model=None):
 def tokens_for_all() -> int:
     """What one pass costs, measured on the scripted agent's own requests plus tool descriptions and replies."""
     from harness.tools.freight import TOOLS
+    from harness.tools.payment import PAYMENT_TOOLS
     from harness.tools.registry import ToolRegistry
     from harness.tools.trip import TRIP_TOOLS
-    schemas = tokens({"tools": ToolRegistry([*TOOLS, *TRIP_TOOLS], Limits()).schemas()})
+    schemas = tokens({"tools": ToolRegistry([*TOOLS, *TRIP_TOOLS, *PAYMENT_TOOLS], Limits()).schemas()})
     seen = [request for s in SCENARIOS for request in run_scenario(s)[1].seen]
     return sum(sum(map(tokens, request)) + schemas + 400 for request in seen)
 

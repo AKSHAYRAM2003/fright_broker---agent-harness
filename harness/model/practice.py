@@ -8,7 +8,8 @@ import re
 from ..domain.papers import PAPERS
 from ..sensors.documents import dates, paper_dates, plates, reports
 from ..sensors.numbers import money_amounts
-from .base import Reply
+from . import practice_receipt
+from .base import Reading, Reply
 from .scripted import call
 
 VEHICLES = [("mxl", "CONTAINER_32_MXL"), ("sxl", "CONTAINER_32_SXL"), ("taurus", "HCV_10W_TAURUS"), ("10 wheeler", "HCV_10W_TAURUS"), ("10-wheeler", "HCV_10W_TAURUS"),
@@ -114,8 +115,19 @@ def _go_on(trip: dict):
             yield call("escalate_to_broker", reason=f"The vehicle and driver could not be put forward: {card['error']}")
 
 
+RECEIPT = "Namaste ji, please send a clear photo of the signed and stamped delivery receipt."
+
+
 def _on_trip(e: dict, state: dict):
     trip, text = state["trip"], e.get("message_text", "")
+    if e["kind"] == "receipt_needed" or e["kind"] == "trip_due" and state["status"] == "DELIVERED":
+        again = "The last photo cannot be used. " if e.get("why_the_last_one_was_refused") else ""
+        sent = yield call("follow_up_transporter", transporter_id=trip["transporter_id"], text=RECEIPT.replace("please", again + "Please") if again else RECEIPT)
+        if not sent["ok"]:
+            yield call("escalate_to_broker", reason=f"I could not ask for the delivery receipt: {sent['error']}")
+        return
+    if e["kind"] == "message" and e.get("source") == "photo, written down by AI" and "receipt" in trip:
+        return  # the app has judged it already
     if e["kind"] == "message" and e["sender_type"] == "shipper":
         yield call("escalate_to_broker", reason=f"The shipper wrote about this trip ({e['message_id']}). Please answer them.")
     elif e["kind"] == "message":
@@ -124,6 +136,8 @@ def _on_trip(e: dict, state: dict):
             saved = yield call("record_trip_stage", message_id=e["message_id"], stage=stage)
             if not saved["ok"]:
                 yield call("escalate_to_broker", reason=f"The transporter reported “{stage.replace('_', ' ')}” ({e['message_id']}), but: {saved['error']}")
+            elif stage == "delivered" and "source" not in e:
+                yield call("follow_up_transporter", transporter_id=trip["transporter_id"], text=RECEIPT)
         found = trip_details(text)
         if state["status"] != "BOOKED":
             if not news:
@@ -176,7 +190,11 @@ class PracticeModel:
     name = "practice"
 
     def can_read(self, kind) -> bool:
-        return False
+        return kind == "image"
+
+    def read(self, media, attempt=0) -> Reading:
+        """Only the pretend receipts of the practice app."""
+        return Reading(practice_receipt.read(media.content) or "UNREADABLE", 0, model=self.name)
 
     def complete(self, messages, tools) -> Reply:
         """Replays its plan for the latest update, feeding in the results so far, to find the next step."""
