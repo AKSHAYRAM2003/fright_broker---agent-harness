@@ -8,12 +8,12 @@ A phase is finished only when its **done when** line is true. Size is relative: 
 
 | Works today | Missing |
 |---|---|
-| Agent runs a load from enquiry to delivered ([phase 4](phases/PHASE_4.md)) | A free AI model passed 18 of the 19 loads up to booking, once. Trips are not proven on a real model |
+| Agent runs a load from enquiry to delivered ([phase 4](phases/PHASE_4.md)), then receipt, payments and closing ([phase 5](phases/PHASE_5.md)) | A free AI model passed 18 of the 19 loads up to booking, once. Trips and receipts are not proven on a real model |
 | Voice notes, photos, memory, model routing, MCP tools ([phase 1](phases/PHASE_1.md)) | Voice notes and languages not measured on real models |
 | Approvals, limits, crash recovery, audit log, stop switch, daily AI limit, backups, data deletion, invites ([phase 3A](phases/PHASE_3A.md)) | Runs on one computer only; backups are started by hand |
 | Live dashboard, API, background worker, sign-in ([phase 2](phases/PHASE_2.md)) | Not used with a real model or real WhatsApp |
 | Simulated WhatsApp; real WhatsApp code for test numbers | Connected to a Meta test number, but no real message has arrived yet; no templates |
-| 632 tests, 26 scenarios, 28 language and price cases, 10 media cases | The workflow that runs them on every push has not run yet |
+| 916 tests, 32 scenarios, 28 language and price cases, 10 media cases, run on every pull request | Photos of real delivery receipts to measure the reader with |
 
 ## Order
 
@@ -41,7 +41,7 @@ Phases 1 and 2 do not depend on each other. Phase 1 needs a working AI key.
 - Turn each failure into a better check, tool message or instruction
 
 **Needs from you:** an OpenRouter or Experiential Labs key in `.env`, and approval of the cost estimate.
-**Done when:** one model passes all 26 scenarios in 5 runs in a row, and no wrong value is saved in the language and media cases.
+**Done when:** one model passes all 32 scenarios in 5 runs in a row, and no wrong value is saved in the language and media cases.
 
 ## Phase 2: Connect the dashboard
 

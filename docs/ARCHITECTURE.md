@@ -146,7 +146,7 @@ Only the worker acts, so a page request can never cause a second send.
 - **A transporter with two loads:** a reply is matched if they swipe-reply to our message or name one trip's vehicle. Otherwise it goes to the broker.
 - **Paper dates are the transporter's word.** No government record is checked, and a photo is not checked for forgery.
 - **A receipt is judged from what the reader wrote down.** If both readings miss a damage remark or see a stamp that is not there, it is verified wrongly. No real model has been measured on receipts, and a forged receipt is not detected.
-- **Damage and "paid" are found by known words** in English, Hindi and Kannada. An odd wording can be missed; a harmless one can bring in the broker.
+- **Damage and "paid" in messages are found by known words** in English, Hindi and Kannada. On a receipt it is stricter: any remark that is not plainly harmless goes to the broker. An odd wording can be missed; a harmless one can bring in the broker.
 - **Payments are what a person typed.** No bank is asked.
 - **A payment reminder may not arrive** on real WhatsApp if the shipper has not written in 24 hours. The card says so.
 - **Progress is read from known phrases** in English, Hindi and Kannada. An unusual wording is asked about again.

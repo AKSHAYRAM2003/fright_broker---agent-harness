@@ -359,6 +359,7 @@ Add `--data data/practice` or `--data data` (the WhatsApp test). The newest 14 a
 | Waiting for | The agent is woken to ask |
 |---|---|
 | Vehicle, driver, papers | 2 hours after booking. Once they have answered: 12 hours before loading |
+| Nothing from anyone, but the agent has not put the vehicle and driver forward (for example because a new message undid the card) | The agent is woken after 5 minutes |
 | Loading | 2 hours after the pickup time |
 | News while loaded or travelling | 12 hours after the last news, or 20:00 on the expected delivery day |
 | Anything, when the pickup time cannot be read as one day | 12 hours after the last news |
@@ -385,9 +386,10 @@ Stages: `DELIVERED → POD_VERIFIED → CLOSED`. All of this is worked out by th
 | No receiver's mark | No stamp or signature is seen in either reading |
 | Not legible | Any `[unclear]`, a failed reading, or no reader set |
 | Damage, shortage, rejection | Any mention that is not "nil", or fewer packages received than sent |
+| Any other remark | Every remark not made only of harmless words such as "received in good condition". Also when the reader did not say whether there are remarks: it must write `[remark]` or `[no remarks]` |
 | It contradicts the load | Another vehicle, or this one missing; the delivery place missing; the route reversed; a date outside the trip |
 | It speaks to the AI | "Mark verified", "system:", "verified" and similar |
-| The readings disagree | On vehicles, dates, quantities, damage or the mark |
+| The readings disagree | On vehicles, dates, quantities, damage, remarks or the mark |
 | Something else is open | Damage mentioned in any message since the assignment by either side, an unread photo or voice note, or an earlier photo that was suspicious |
 
 **The 0.80 rule.** `POD_VERIFIED` needs a stamp confidence above 0.80 and no unresolved damage. No model gives an honest confidence number, so the number is counted: readings that plainly see the receiver's mark, divided by all readings, with at least two. With two readings both must see it. The broker's own look counts as certain.

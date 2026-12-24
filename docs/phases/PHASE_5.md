@@ -11,7 +11,7 @@ Reference for what was built, how the hard problems were solved, and what is sti
 
 | Check | Result | What it proves |
 |---|---|---|
-| Automated tests | 798 of 798 | The rules hold; 632 before this phase |
+| Automated tests | 916 of 916 | The rules hold; 632 before this phase |
 | Whole-load scenarios, scripted agent | 32 of 32 | Six new, all after delivery |
 | Language and price cases, always-correct agent | 28 of 28 | Unchanged by this phase |
 | Voice and photo cases, correct readings | 10 of 10 | Unchanged by this phase |
@@ -72,13 +72,15 @@ The goal is a clean delivery that can close within 2 hours of the receipt arrivi
 |---|---|---|
 | **Two looks at the clock were compared for being equal** (also in phase 4) | With a real clock, trip check-ins and payment reminders were **never sent**. Tests passed because their clock stood still | One look. The test clock now moves on every look; the old trip code fails 10 tests with it |
 | "Damage / shortage, if any: NIL" was read as damage | Clean receipts went to the broker for nothing | The comma is understood |
+| **A receipt with "2 bags lost" or "received under protest" was verified** | The check looked for a list of bad words, and 37 of 42 tested remarks were missed | Turned round: a remark must be made only of harmless words, or the broker looks. The reader must also say when there is no remark |
+| **A new message removed the driver card for up to 12 hours** (also in phase 4) | The broker had nothing to approve, although every detail was there | The agent is woken after 5 minutes |
 | The Loads page counted cancelled bookings as margin | Too high a figure | Left out |
 
 ## What is not proven or not finished
 
 - **AI accuracy on receipts is unknown.** No real model has read one. The test pictures are drawn, not photographed. If both readings miss a remark, a bad receipt is verified. Measure this before trusting it.
 - **Forgery is not detected.** A copied stamp looks like a stamp.
-- **Damage and payment claims are found by known words** in English, Hindi and Kannada. An odd wording can be missed.
+- **Damage and payment claims in messages are found by known words** in English, Hindi and Kannada. An odd wording can be missed, for example "only 118 bags received". Remarks on the receipt itself do not depend on the list.
 - **The shipper reminder may be refused by real WhatsApp** when they have not written for 24 hours. The card warns.
 - **The due days are guesses** (15 days for shippers), the same for everyone. Ask pilot brokers.
 - **1% TDS is a fixed figure**, as before. It is not tax advice, and there are no invoices.

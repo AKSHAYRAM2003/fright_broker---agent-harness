@@ -105,6 +105,8 @@ def next_check(store, limits, load: dict) -> Check:
         ask = quiet + timedelta(minutes=limits.vehicle_details_minutes)
         if word and word["created_at"] > trip["created_at"]:  # they answered, perhaps "tomorrow"
             ask = max(ask, loading - timedelta(hours=limits.details_before_pickup_hours)) if loading else quiet + timedelta(hours=limits.trip_update_hours)
+        if not what:  # nobody has to answer, so there is nothing to wait for
+            ask = quiet + timedelta(minutes=limits.agent_step_minutes)
         return Check(what or "the agent to put the vehicle and driver forward", ask, *late, by_agent=not what)
     if status == ASSIGNED:
         grace = timedelta(minutes=limits.loading_grace_minutes)

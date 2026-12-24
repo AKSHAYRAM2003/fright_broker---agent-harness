@@ -27,7 +27,7 @@ def main():
     logging.basicConfig(level=logging.WARNING)
     if a.practice:
         model, tools, problems = PracticeModel, (), ()
-        limits = Limits(quiet_from=time.max, quiet_until=time.min, price_wait_minutes=1)  # so it can be tried at night too
+        limits = Limits(quiet_from=time.max, quiet_until=time.min, price_wait_minutes=1, agent_step_minutes=1)  # so it can be tried at night too
         print("PRACTICE AGENT: simple fixed rules, not AI. Nothing is sent and nothing costs money.", flush=True)
     else:
         env = load_env()

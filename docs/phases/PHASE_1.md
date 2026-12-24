@@ -148,7 +148,7 @@ uv run python evals/run_scenarios.py --live --yes --models openrouter:anthropic/
 
 4. Turn each failure into a better check, tool message or instruction. Then run the best model with `--runs 5 --max-usd 10`. Estimated: up to about $5 with Sonnet.
 
-**Phase 1 is done when** one model passes all 26 scenarios (ten were added later) five times in a row and no wrong value is saved in the language and media cases.
+**Phase 1 is done when** one model passes all 32 scenarios (16 were added later) five times in a row and no wrong value is saved in the language and media cases.
 
 Costs are estimates from the size of the scripted agent's requests. A real agent may take more steps.
 

@@ -135,7 +135,8 @@ def _on_trip(e: dict, state: dict):
         for stage in news:
             saved = yield call("record_trip_stage", message_id=e["message_id"], stage=stage)
             if not saved["ok"]:
-                yield call("escalate_to_broker", reason=f"The transporter reported “{stage.replace('_', ' ')}” ({e['message_id']}), but: {saved['error']}")
+                if "The broker has been told" not in saved["error"]:
+                    yield call("escalate_to_broker", reason=f"The transporter reported “{stage.replace('_', ' ')}” ({e['message_id']}), but: {saved['error']}")
             elif stage == "delivered" and "source" not in e:
                 yield call("follow_up_transporter", transporter_id=trip["transporter_id"], text=RECEIPT)
         found = trip_details(text)

@@ -694,3 +694,25 @@ def test_one_message_about_two_trucks_gives_no_vehicle_paper(make):
     h = booked(make, details(vehicle_number="KA01AB1234", insurance="2028-04-15"), say("w"))
     hear(h, "KA01AB1234 insurance 15 Apr 2025, KA05CD6789 insurance 15 Apr 2028")
     assert known(h) == {"vehicle_number": "KA01AB1234"} and "more than one vehicle" in last(h)["not_saved"]["insurance"]
+
+
+def test_a_card_undone_by_a_new_message_comes_back_soon(make, clock):
+    """The transporter writes before the broker has decided. Nobody else's answer is awaited, so there is no long wait."""
+    h = booked(make, details(**ALL), ASSIGN, say("w"))
+    hear(h, GOOD)
+    h.model.steps = [say("w")]
+    hear(h, "loaded")
+    assert not h.pending_approvals()
+    h.model.steps = [ASSIGN, say("w")]
+    later(h, clock, minutes=2)
+    assert not h.pending_approvals()  # the agent's own turn may still be running
+    later(h, clock, minutes=5)
+    assert [c["tool"] for c in h.pending_approvals()] == ["assign_driver"]
+
+
+def test_the_practice_agent_does_not_repeat_what_the_app_has_told_the_broker(make):
+    h = booked(make)
+    h.model = PracticeModel()
+    hear(h, "delivered")
+    assert len([a for a in h.alerts() if "no driver has been assigned" in a["reason"].lower()]) == 1
+    assert "receipt" not in h.channel.sent[-1]["text"]  # the app did not accept that it was delivered

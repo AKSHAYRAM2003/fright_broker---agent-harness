@@ -19,6 +19,7 @@ class Limits:
     vehicle_details_minutes: int = 120  # a booked transporter gets this long to send vehicle, driver and papers
     details_before_pickup_hours: int = 12  # once they have answered, they are asked again only this close to loading
     loading_grace_minutes: int = 120  # after the pickup time, before the app asks whether the truck is loaded
+    agent_step_minutes: int = 5  # every detail is there and nobody has to answer, but there is no card: the agent is woken again after this
     trip_update_hours: int = 12  # without news, while loaded or travelling, or when the pickup time is not known
     answer_wait_minutes: int = 120  # after asking, before the broker is told there is no answer
     proof_wait_minutes: int = 120  # after delivery, before the app asks for the receipt again. Once they have answered: trip_update_hours
