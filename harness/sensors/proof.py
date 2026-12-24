@@ -31,9 +31,18 @@ _FINE = re.compile("|".join([
     rf"\b{_LIST}[\s,]*(?:\(?if any\)?)?\s*:[\s_.-]*(?=\n\s*[^\n:]{{2,40}}:|\n\s*\[receiver|\Z)"]), re.I)  # the last is an empty box on a printed form
 
 
+_NIL_REMARK = re.compile(r"\[\s*remarks?\s*\]\s*:?[ \t]*(?=(?:nil|none|n/?a)[ \t.]*$)", re.I | re.M)
+
+
+def _nil_unmarked(text: str) -> str:
+    """Some readers write "[remark] NIL". That is a filled-in "nothing", so it counts as no remark, unless they marked another one."""
+    t = _NIL_REMARK.sub("", text)
+    return t if t == text or re.search(r"\[\s*(?:no\s+)?remarks?\s*\]", t, re.I) else f"{t}\n[no remarks]"
+
+
 def damage(text: str) -> bool:
     """Whether goods are said to be damaged, short or refused. "No damage" and an empty "Damage:" box are not; a question is."""
-    t = _FINE.sub(" ", normalize_script_digits(text))
+    t = _FINE.sub(" ", normalize_script_digits(_nil_unmarked(text)))
     return bool(_BAD.search(t) or _GONE.search(t)) or any(a != b for a, b in _OUT_OF.findall(t))
 
 
@@ -78,6 +87,7 @@ _PACKAGES = re.compile(r"(?<![\d.])(\d[\d,]*)\s*(?:bags?|box(?:es)?|cartons?|ctn
 
 def remarks(text: str) -> Optional[list[str]]:
     """Remarks that are not plainly harmless. None if the reader did not say whether there are any, which proves nothing."""
+    text = _nil_unmarked(text)
     if not _NO_REMARKS.search(text) and not re.search(r"\[\s*remarks?\s*\]", text, re.I):
         return None
     out = []
@@ -151,5 +161,6 @@ SUSPICIOUS = {"damage", "remark", "instruction", "other_vehicle", "route", "date
 
 def differ(readings: list[str]) -> bool:
     """Whether two readings of one receipt disagree on what matters: vehicles, dates and quantities."""
+    readings = [_nil_unmarked(r) for r in readings]
     facts = [(plates(r), _days(r), set().union(*(set(re.findall(r"\d+", line)) for line in normalize_script_digits(r).split("\n") if _RECEIVED.search(line) or _PACKAGES.search(line))), damage(r), remarks(r), bool(_NO_REMARKS.search(r))) for r in readings]
     return any(f != facts[0] for f in facts)

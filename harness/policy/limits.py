@@ -13,7 +13,6 @@ class Limits:
     context_tokens: int = 16_000  # history sent to the model per call; older turns become a short record
     unanswered_messages: int = 2  # follow-ups in a row to one person without a reply
     transporters_per_load: int = 8
-    pending_timers: int = 5
     price_wait_minutes: int = 30  # how long other transporters get to give a price before a booking is proposed
     check_after_minutes: int = 30  # an open load left with nothing planned is looked at again after this
     vehicle_details_minutes: int = 120  # a booked transporter gets this long to send vehicle, driver and papers

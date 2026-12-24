@@ -12,6 +12,7 @@ from ..memory.store import normalize_phone
 from ..model.base import Media, ModelError
 from ..policy import approvals
 from ..policy.limits import IST, Limits
+from ..sensors.evidence import for_model, typed
 from ..sensors.numbers import redact_phones
 from ..tools.freight import TOOLS, snapshot
 from ..tools.payment import PAYMENT_TOOLS
@@ -61,7 +62,7 @@ class Harness:
                 return None
             approvals.expire_stale(s, self.registry, load_id)
             if not media:
-                s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(text)})
+                s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(text), **for_model(typed(text))})
             return load_id
 
     def _unmatched(self, message_id: str) -> str:
@@ -87,7 +88,7 @@ class Harness:
             approvals.expire_stale(s, self.registry, load_id)
             if not media or media["status"] != "waiting":
                 contact = s.contact(m["contact_id"])
-                s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(m["text"])})
+                s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(m["text"]), **for_model(s.evidence(m))})
 
     def close_alert(self, seq: int) -> bool:
         with self.store.tx():
@@ -244,6 +245,11 @@ class Harness:
                 return
             if not self._finish_tool_calls(load_id):
                 return
+            if self._only_waiting(load_id):
+                with self.store.tx():
+                    self.store.append_transcript(load_id, {"role": "assistant", "content": "Waiting."})
+                    self._never_forget(load_id)
+                return
             load = self.store.load(load_id)
             if load["tokens_used"] >= self.budget(load):
                 return self.hold(load_id, "This load used up its AI budget.")
@@ -266,6 +272,22 @@ class Harness:
                     self._never_forget(load_id)
         if self._finish_tool_calls(load_id):
             self.hold(load_id, f"The agent took {self.limits.steps_per_wake} steps without finishing.")
+
+    def _only_waiting(self, load_id: str) -> bool:
+        """Whether the last step left nothing to do now: it set a reminder, or looked at the load again and saw no change.
+
+        Some models never stop by themselves here; they look again and again until the step limit pauses the load."""
+        steps, results = [], {}
+        for m in reversed(self.store.transcript(load_id)):
+            if m["role"] == "user" or len(steps) == 2:
+                break
+            if m["role"] == "tool":
+                results[m["tool_call_id"]] = json.loads(m["content"])
+            elif m.get("tool_calls"):
+                steps.append([(c["function"]["name"], results[c["id"]]) for c in m["tool_calls"]])
+        if not steps or not all(r["ok"] for _, r in steps[0]):
+            return False
+        return any(name == "schedule_follow_up" for name, _ in steps[0]) or (len(steps) == 2 and steps[0] == steps[1] and {name for name, _ in steps[0]} == {"get_load"})
 
     def _never_forget(self, load_id: str):
         """The turn is over. An open load needs a reminder, a card or an alert waiting; otherwise nothing would ever wake it again.

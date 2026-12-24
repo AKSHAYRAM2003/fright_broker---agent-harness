@@ -93,7 +93,7 @@ def test_night_messages_wait_until_eight(make, clock):
 
 
 def test_timer_wakes_the_agent(make, clock):
-    h = make(*SOURCED[:2], call("schedule_follow_up", minutes=30, reason="chase"), say("w"),
+    h = make(*SOURCED[:2], call("schedule_follow_up", minutes=30, reason="chase"),
              call("follow_up_transporter", transporter_id="TR_01", text="Any update ji?"), say("w"))
     h.receive(SHIPPER, FULL)
     h.run()

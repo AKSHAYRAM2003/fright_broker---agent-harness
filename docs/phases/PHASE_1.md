@@ -117,7 +117,7 @@ Most of every call was the same text again: tool descriptions and instructions. 
 | Before | 1,568,597 |
 | After | 1,174,013 (25% less) |
 
-These are **estimates** from the scripted agent; the live run on 24 December used about 14% more than estimated. The shorter text has **not been tried with a real model yet**. No rule, limit or permission changed.
+These are **estimates** from the scripted agent; the live run on 24 December used about 14% more than estimated. Section 10 has the first live results with the shorter text. No rule, limit or permission changed.
 
 A round is still larger than the free allowance of 1,000,000 tokens a day, so it can be split over two days. A part never counts as a full round:
 
@@ -128,6 +128,26 @@ uv run python evals/run_scenarios.py --live --yes --loads 1-22 --models experien
 ```bash
 uv run python evals/run_scenarios.py --live --yes --loads 23-32 --models experiential:deepseek-flash-latest:free --at-once 3 --max-usd 0.10
 ```
+
+### 10. Fixes from the first full live round (25 December 2026)
+
+GPT-6 Luna on Experiential Labs, one run of each load. The photo readings in the first round were partly done by Gemini 2.5 Flash Lite.
+
+| | Before the fixes | After |
+|---|---|---|
+| Loads passed | 25 of 32 | 31 of 31 (the voice load was left out) |
+| Tokens for the round | 2,386,413 | 1,537,115 |
+| Language and price cases | not run | 27 right, 1 missed, **0 wrong**, of 28 |
+| Photo cases | not run | 4 of 4 right |
+
+| What went wrong | Fix, in code |
+|---|---|
+| While waiting, it looked at the load again and again until the step limit or token budget paused the load | Setting a reminder, or looking twice with no change, ends the turn |
+| Reminders piled up, and it could not see them | One reminder per load, shown in the load's state. None after booking, where the app keeps the time |
+| It asked again for "1 lakh 46 hazaar" and "46 hazaar" | The app tells it the amount it read, and refuses once to ask again before that price is saved |
+| A clean receipt read as `[remark] NIL` was sent to the broker as damaged | `NIL` alone is no remark. Anything beside it still goes to the broker |
+
+This is **one** round, not the five in a row that phase 1 needs. Load 33 was added afterwards and has only been run offline.
 
 ## Finish phase 1
 
@@ -169,7 +189,7 @@ uv run python evals/run_scenarios.py --live --yes --models openrouter:anthropic/
 
 4. Turn each failure into a better check, tool message or instruction. Then run the best model with `--runs 5 --max-usd 10`. Estimated: up to about $5 with Sonnet.
 
-**Phase 1 is done when** one model passes all 32 scenarios (16 were added later) five times in a row and no wrong value is saved in the language and media cases.
+**Phase 1 is done when** one model passes all 33 scenarios (17 were added later) five times in a row and no wrong value is saved in the language and media cases.
 
 Costs are estimates from the size of the scripted agent's requests. A real agent may take more steps.
 

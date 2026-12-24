@@ -119,7 +119,7 @@ def test_unknown_tool_is_denied(make):
 
 
 def test_endless_loop_is_stopped_and_broker_told(make):
-    h = make(*[call("get_load")] * 50)
+    h = make(*[call("find_transporters")] * 50)
     load = h.receive(SHIPPER, FULL)
     h.run()
     assert h.model.calls == 12
@@ -128,7 +128,7 @@ def test_endless_loop_is_stopped_and_broker_told(make):
 
 def test_token_budget_stops_the_load(make):
     from harness.policy.limits import Limits
-    h = make(*[call("get_load")] * 50, limits=Limits(tokens_per_load=250))
+    h = make(*[call("find_transporters")] * 50, limits=Limits(tokens_per_load=250))
     load = h.receive(SHIPPER, FULL)
     h.run()
     assert h.model.calls == 3 and h.store.load(load)["held"]

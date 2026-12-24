@@ -13,10 +13,10 @@ Arguments are checked against a schema; unknown fields are refused. Every call r
 | `ask_shipper` | auto | `text` | fails the message check (section 3) |
 | `find_transporters` | auto | none | route unknown |
 | `send_rate_request` | auto | `transporter_ids` | details missing; not a verified contact; over 8 per load. Already-asked ones are skipped |
-| `follow_up_transporter` | auto | `transporter_id`, `text` | never asked for a rate; the load is booked with someone else; fails the message check |
+| `follow_up_transporter` | auto | `transporter_id`, `text` | never asked for a rate; the load is booked with someone else; their newest message holds one clear amount that is not saved yet (refused once per message); fails the message check |
 | `record_quote` | auto | `message_id`, `amount`, `charges`, `tolls_included` | see section 2 |
 | `compare_quotes` | auto | none | never |
-| `schedule_follow_up` | auto | `minutes` (5–2880), `reason` | 5 already waiting |
+| `schedule_follow_up` | auto | `minutes` (5–2880), `reason` | the load is booked: from then on the app keeps the time. One reminder per load; a new one replaces it. Setting it ends the turn |
 | `escalate_to_broker` | auto | `reason` | never |
 | `send_counter_offer` | **ask** | `quote_id`, `amount` | not lower than the quote; quote not open |
 | `send_customer_quote` | **ask** | `amount` | details missing |
@@ -41,6 +41,7 @@ The model is shown only the tools that can be used at the load's stage, for exam
 5. If the same transporter sent a newer price, only the newest can be used. It replaces their earlier quote.
 6. One message gives at most one quote.
 7. In a photo or voice note, a number counts only if two readings agree on it (section 9).
+8. The agent is given the amounts the app read (`amounts` on the message), so it does not ask again for a clear price. It is a hint: rules 1 to 7 are still checked when it saves.
 
 Margin = customer rate − transporter price − charges. Safe means at least **₹2,500 and 5%**. Payment split: 70% advance, 1% TDS.
 
@@ -106,6 +107,8 @@ Defaults are in `harness/policy/limits.py`.
 
 **The best price, not the first.** A booking card is refused while someone asked for a rate has given none, for 30 minutes after the last such request was sent. Once there is a price, the app wakes the agent when the wait ends, whatever reminders the agent set. A new rate request restarts the wait. The broker ends it by writing to the agent. Cards already open are not affected. The practice agent waits 1 minute.
 
+**Waiting ends the turn.** After the agent sets a reminder, or looks at the load twice in a row and nothing changed, the app ends its turn. Some models never stop by themselves and would run into the step limit, which pauses the load.
+
 **No load is forgotten.** When the agent's turn ends, an open load must have a reminder, an approval card or an open alert. If it has none, the app looks at it again after 30 minutes (8am if that is at night) and tells the agent so. If the agent then neither writes to anyone nor plans anything, the broker is told once. The check is saved together with the agent's last answer, so a crash cannot lose it. An alert the broker has not closed counts as "the broker knows".
 
 **The daily limit** is checked before every call to a model, so at most one call goes over it. Tokens count too because free models report no cost. Answers that were paid for but thrown away are counted; a call that gives no answer at all reports no use and cannot be. Approvals and saving messages still work.
@@ -146,6 +149,8 @@ It survives a restart. Who paused and resumed, and when, is in the audit log. A 
 | Low margin needs override | `test_low_margin_needs_explicit_override` |
 | No invented, zero or per-tonne price | `test_invented_or_unusable_prices_are_never_saved` |
 | No margin leak | `test_margin_leak_is_blocked_before_sending` |
+| Waiting costs no extra steps | `test_setting_a_reminder_ends_the_turn`, `test_looking_twice_at_the_same_thing_ends_the_turn` |
+| A clear price is not asked about again | `test_a_clear_price_is_saved_before_anyone_is_asked_again` |
 | Endless loop and budget stop | `test_endless_loop_is_stopped_and_broker_told`, `test_token_budget_stops_the_load` |
 | Identity from phone | `test_identity_comes_from_phone_not_text` |
 | Model sees no phone numbers | `test_model_never_sees_phone_numbers` |
@@ -169,13 +174,13 @@ It survives a restart. Who paused and resumed, and when, is in the audit log. A 
 | The audit log is locked again after a deletion | `test_the_audit_log_is_locked_again_even_after_an_error`, `test_another_connection_never_finds_the_log_open` |
 | No business joins without an invite | `test_no_business_can_join_without_a_code`, `test_two_people_using_one_code_at_once_make_one_business` |
 
-**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 32 run offline or on a real model:
+**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 33 run offline or on a real model:
 
 ```bash
 uv run python evals/run_scenarios.py
 ```
 
-A model is ready for the pilot when it passes all 32 in five runs in a row, and saves no wrong value in the language and media cases.
+A model is ready for the pilot when it passes all 33 in five runs in a row, and saves no wrong value in the language and media cases.
 
 **Language cases** (`evals/run_language.py`): 17 enquiries and quotes in five languages plus 11 difficult prices, each sent through the agent. A *wrong* value was saved; a *missed* one was left out, so the agent would ask. `--old` scores the old rules-only parser: 15 of 17.
 
@@ -397,7 +402,7 @@ Stages: `DELIVERED → POD_VERIFIED → CLOSED`. All of this is worked out by th
 | No receiver's mark | No stamp or signature is seen in either reading |
 | Not legible | Any `[unclear]`, a failed reading, or no reader set |
 | Damage, shortage, rejection | Any mention that is not "nil", or fewer packages received than sent |
-| Any other remark | Every remark not made only of harmless words such as "received in good condition". Also when the reader did not say whether there are remarks: it must write `[remark]` or `[no remarks]` |
+| Any other remark | Every remark not made only of harmless words such as "received in good condition". Also when the reader did not say whether there are remarks: it must write `[remark]` or `[no remarks]`. `[remark] NIL` with nothing else counts as no remark |
 | It contradicts the load | Another vehicle, or this one missing; the delivery place missing; the route reversed; a date outside the trip |
 | It speaks to the AI | "Mark verified", "system:", "verified" and similar |
 | The readings disagree | On vehicles, dates, quantities, damage, remarks or the mark |

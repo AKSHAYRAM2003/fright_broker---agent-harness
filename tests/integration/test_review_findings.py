@@ -38,7 +38,7 @@ def test_internal_error_holds_one_load_and_others_continue(make, monkeypatch):
 
 
 def test_broker_can_cancel_a_load(make, clock):
-    h, load = quoted(make, BOOK, call("schedule_follow_up", minutes=30, reason="chase"), say("w"))
+    h, load = quoted(make, BOOK, call("schedule_follow_up", minutes=30, reason="chase"))
     h.cancel_load(load, "shipper changed plan")
     assert h.store.load(load)["status"] == "CANCELLED" and h.pending_approvals() == []
     calls = h.model.calls

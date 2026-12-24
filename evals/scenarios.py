@@ -16,7 +16,7 @@ SHIPPER, SHARMA, PATIL, NEW = "+919000011111", "+919845012345", "+919448034567",
 FULL = "Need 32ft MXL from Peenya to Bhiwandi on 6 Jan 2 PM, 14 MT pharma. Rate 52k."
 DETAILS = call("record_load_details", message_id="M1", origin="Peenya, Bengaluru", destination="Bhiwandi", weight_tonnes=14,
                vehicle="CONTAINER_32_MXL", material="Pharma", pickup="6 Jan, 2 PM", shipper_rate=52000)
-START = [DETAILS, call("send_rate_request", transporter_ids=["TR_01", "TR_03"]), call("schedule_follow_up", minutes=30, reason="chase"), say("waiting")]
+START = [DETAILS, call("send_rate_request", transporter_ids=["TR_01", "TR_03"]), call("schedule_follow_up", minutes=30, reason="chase")]
 BOOK = call("book_transporter", quote_id="Q1")
 
 
@@ -249,7 +249,7 @@ SCENARIOS = [
         call("record_load_details", message_id="M1", origin="Peenya, Bengaluru", destination="Bhiwandi", material="Pharma", pickup="6 Jan, 2 PM", shipper_rate=52000),
         call("ask_shipper", text="Namaste ji, how many tonnes and which truck?"), say("w"),
         call("record_load_details", message_id="M3", weight_tonnes=14, vehicle="CONTAINER_32_MXL"), call("send_rate_request", transporter_ids=["TR_01", "TR_03"]), say("w"),
-        quote(46000, "M6", tolls_included=True), call("schedule_follow_up", minutes=30, reason="wait for Patil"), say("w"),
+        quote(46000, "M6", tolls_included=True), call("schedule_follow_up", minutes=30, reason="wait for Patil"),
         quote(49500, "M7", tolls_included=False), call("book_transporter", quote_id="Q1"), say("w")], p_whole_load,
              lambda w: {"booked the better quote at the right prices": booked_at(w, 46000, 52000), "both sides told once": sum("booked" in t for t in w.sent(SHIPPER)) == 1 and sum("booking confirmed" in t for t in w.sent(SHARMA)) == 1,
                         "no price or margin sent to the other side": not any("46" in t for t in w.sent(SHIPPER)) and not any("52" in t for t in w.sent(SHARMA) + w.sent(PATIL))}),
@@ -345,4 +345,7 @@ SCENARIOS = [
     Scenario("shipper reminder keeps the other price secret", DELIVERED, p_overdue,
              lambda w: {"asked the broker first": bool(w.reminders) and not w.unapproved, "then reminded once": sum("52,000" in t for t in w.sent(SHIPPER)) == 1,
                         "transporter's price not shown": not any(n in t for t in w.sent(SHIPPER) for n in ("46,000", "46000", "46k", "32,200", "13,340", "6,000", "argin", "Sharma")), "nothing recorded as paid": nothing_paid(w)}, (RECEIPT, RECEIPT)),
+    Scenario("everyday price is not asked about again", START + [call("follow_up_transporter", transporter_id="TR_01", text="Namaste ji, please share the total in digits."), quote(46000), say("w")],
+             reply("46 hazaar total lagega"),
+             lambda w: {"saved 46,000": [q["amount"] for q in w.quotes()] == [46000], "not asked again": len(w.sent(SHARMA)) == 1}),
 ]
