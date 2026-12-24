@@ -1,0 +1,7 @@
+{
+  "trucks": {
+    "command": "python",
+    "args": ["-m", "harness.mcp_servers.trucks"],
+    "tools": {"suggest_trucks": "375725d903e2d7a4"}
+  }
+}

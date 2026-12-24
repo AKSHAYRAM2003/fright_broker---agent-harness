@@ -1,6 +1,7 @@
 """SQLite state for one broker. One file per broker keeps tenants fully apart.
 
-Only one worker process may use a file at a time.
+Only one worker may run the agent and send messages for a file. Others may read, and save what a person did: the dashboard API
+through a `Harness(worker=False)`, and the WhatsApp webhook, which only adds rows to `inbox`.
 """
 import json
 import re
@@ -9,6 +10,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Optional
+
+from ..domain.stages import SOURCING
+from ..sensors.evidence import Evidence, from_readings, typed
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -24,7 +28,8 @@ CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY, load_id TEXT NOT NULL REF
   message_id TEXT UNIQUE NOT NULL REFERENCES messages(id), amount REAL NOT NULL CHECK(amount > 0), charges REAL NOT NULL DEFAULT 0 CHECK(charges >= 0),
   tolls_included INTEGER, status TEXT NOT NULL DEFAULT 'open');
 CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, load_id TEXT NOT NULL REFERENCES loads(id), tool TEXT NOT NULL, args TEXT NOT NULL,
-  facts TEXT NOT NULL, warnings TEXT NOT NULL, needs_override INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', note TEXT, created_at TEXT NOT NULL);
+  facts TEXT NOT NULL, warnings TEXT NOT NULL, needs_override INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', note TEXT, created_at TEXT NOT NULL,
+  decided_by TEXT);
 CREATE TABLE IF NOT EXISTS trips(id TEXT PRIMARY KEY, load_id TEXT UNIQUE NOT NULL REFERENCES loads(id), transporter_id TEXT NOT NULL,
   approval_id TEXT UNIQUE NOT NULL, amount REAL NOT NULL, customer_rate REAL NOT NULL, terms TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS wakeups(seq INTEGER PRIMARY KEY, load_id TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, due_at TEXT NOT NULL,
@@ -32,10 +37,17 @@ CREATE TABLE IF NOT EXISTS wakeups(seq INTEGER PRIMARY KEY, load_id TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS transcript(seq INTEGER PRIMARY KEY, load_id TEXT NOT NULL, message TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY, load_id TEXT, kind TEXT NOT NULL, reason TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY, load_id TEXT, kind TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS media(message_id TEXT PRIMARY KEY REFERENCES messages(id), load_id TEXT, kind TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL, remote_id TEXT,
+  caption TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', readings TEXT NOT NULL DEFAULT '[]', tries INTEGER NOT NULL DEFAULT 0, retry_at TEXT);
+CREATE TABLE IF NOT EXISTS inbox(seq INTEGER PRIMARY KEY, raw TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, text TEXT NOT NULL, created_at TEXT NOT NULL, removed_at TEXT);
+CREATE TABLE IF NOT EXISTS model_calls(seq INTEGER PRIMARY KEY, load_id TEXT NOT NULL, purpose TEXT NOT NULL, model TEXT NOT NULL, tokens INTEGER NOT NULL,
+  cached INTEGER NOT NULL, cost REAL, seconds REAL NOT NULL, failed TEXT, created_at TEXT NOT NULL);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 """
-JSON_COLUMNS = {"lanes", "args", "facts", "warnings", "terms", "data"}
+ADDED = {"approvals": {"decided_by": "TEXT"}, "media": {"remote_id": "TEXT"}}  # columns that files made by an older version may lack
+JSON_COLUMNS = {"lanes", "args", "facts", "warnings", "terms", "data", "readings"}
 
 
 def normalize_phone(phone: str) -> str:
@@ -44,14 +56,21 @@ def normalize_phone(phone: str) -> str:
 
 
 class Store:
-    def __init__(self, path, clock: Callable[[], datetime]):
+    def __init__(self, path, clock: Callable[[], datetime], actor: Optional[dict] = None):
+        """`actor` is the signed-in person making changes; their name goes on every audit entry."""
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(str(path), isolation_level=None)
+        self.db = sqlite3.connect(str(path), isolation_level=None, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
+        self.db.execute("PRAGMA journal_mode = WAL")  # people can read while the agent writes
         self.db.executescript(SCHEMA)
-        self.clock = clock
+        for table, columns in ADDED.items():
+            have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
+            for name, kind in columns.items():
+                if name not in have:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+        self.clock, self.actor = clock, actor
 
     def close(self):
         self.db.close()
@@ -93,6 +112,7 @@ class Store:
         self.db.execute(f"INSERT INTO {table}({','.join(values)}) VALUES({marks})", tuple(values.values()))
 
     def update(self, table: str, key: str, key_value, **values):
+        values = {k: json.dumps(v, ensure_ascii=False) if k in JSON_COLUMNS else v for k, v in values.items()}
         self.db.execute(f"UPDATE {table} SET {','.join(k + '=?' for k in values)} WHERE {key}=?", (*values.values(), key_value))
 
     def next_id(self, prefix: str) -> str:
@@ -100,6 +120,8 @@ class Store:
         return f"{prefix}{self.row('SELECT n FROM counters WHERE name=?', prefix)['n']}"
 
     def event(self, load_id: Optional[str], kind: str, **data):
+        if self.actor:
+            data |= {"by": self.actor["name"], "by_id": self.actor["id"]}
         self.insert("events", load_id=load_id, kind=kind, data=data, created_at=self.now())
 
     # --- reads ----------------------------------------------------------
@@ -111,6 +133,16 @@ class Store:
 
     def message(self, message_id: str) -> Optional[dict]:
         return self.row("SELECT * FROM messages WHERE id=?", message_id)
+
+    def media(self, message_id: str) -> Optional[dict]:
+        return self.row("SELECT * FROM media WHERE message_id=?", message_id)
+
+    def unread_media(self, load_id: str, contact_id: str) -> Optional[dict]:
+        return self.row("SELECT d.message_id FROM media d JOIN messages m ON m.id=d.message_id WHERE d.load_id=? AND m.contact_id=? AND d.status='waiting'", load_id, contact_id)
+
+    def evidence(self, message: dict) -> Evidence:
+        media = self.media(message["id"])
+        return from_readings(media["caption"], media["readings"] if media["status"] == "read" else []) if media else typed(message["text"])
 
     def quotes(self, load_id: str, status: Optional[str] = None) -> list[dict]:
         found = self.rows("SELECT * FROM quotes WHERE load_id=? ORDER BY rowid", load_id)
@@ -133,9 +165,17 @@ class Store:
             "SELECT DISTINCT c.id FROM contacts c JOIN messages m ON m.contact_id=c.id WHERE m.load_id=? AND m.direction='out' "
             "AND c.kind='transporter' AND m.status NOT IN ('cancelled','failed') ORDER BY c.id", load_id)]
 
+    def may_belong(self, contact_id: str, load_id: str) -> bool:
+        """Whether this person is part of the load: its shipper, or a transporter asked for or carrying it."""
+        load, trip = self.load(load_id), self.trip(load_id)
+        return contact_id == load["shipper_id"] or (trip["transporter_id"] == contact_id if trip else load["status"] in SOURCING and contact_id in self.asked_transporters(load_id))
+
+    def notes(self) -> list[dict]:
+        return self.rows("SELECT * FROM notes WHERE removed_at IS NULL ORDER BY rowid")
+
     def stop_waiting(self, load_id: str):
         """Cancels reminders and unsent agent messages once sourcing is over."""
-        self.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind='timer' AND status='pending'", (load_id,))
+        self.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind IN ('timer','nothing_planned','prices_due') AND status='pending'", (load_id,))
         self.db.execute("UPDATE messages SET status='cancelled' WHERE load_id=? AND direction='out' AND kind!='approved' AND status='queued'", (load_id,))
 
     # --- writes shared by several parts ---------------------------------
@@ -151,6 +191,12 @@ class Store:
             return
         self.insert("alerts", load_id=load_id, kind=kind, reason=reason, created_at=self.now())
         self.event(load_id, "broker_alerted", alert=kind, reason=reason)
+
+    def model_used(self, load_id: str, purpose: str, usage):
+        """Counts a model answer against the load's budget and records what it cost."""
+        self.insert("model_calls", load_id=load_id, purpose=purpose, model=usage.model, tokens=usage.tokens, cached=usage.cached, cost=usage.cost,
+                    seconds=round(usage.seconds, 2), failed="; ".join(usage.failed) or None, created_at=self.now())
+        self.db.execute("UPDATE loads SET tokens_used=tokens_used+? WHERE id=?", (usage.tokens, load_id))
 
     def queue_message(self, load_id: str, contact_id: str, text: str, kind: str, send_after: str) -> str:
         """kind: chat (free text), request (fixed template) or approved (from an approval card)."""

@@ -1,5 +1,5 @@
 """The freight tools. Business rules live here and in domain/, never only in the prompt."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 from pydantic import Field
@@ -10,12 +10,16 @@ from ..domain.schemas import LoadStatus, Quote, VehicleCategory
 from ..domain.sourcing import RFQAgent, VEHICLE_DISPLAY_NAMES, rate_request_text
 from ..domain.stages import BEFORE_SOURCING, OPEN, SOURCING, move
 from ..memory.directory import as_transporter, serves_lane
+from ..policy.limits import IST
+from ..memory.history import route_prices, transporter_record
 from ..sensors.leaks import outbound_problems
-from ..sensors.numbers import all_numbers, is_per_tonne, money_amounts
+from ..sensors.numbers import money_amounts, redact_phones
 from .registry import Args, Context, Proposal, Tool, ToolError
 
 REQUIRED = ("origin", "destination", "weight_tonnes", "vehicle")
 HIGH_MARGIN_PCT = 30
+NAMES = {"image": "photo", "voice": "voice note"}
+ENOUGH_PAST_QUOTES, FAR_ABOVE, FAR_BELOW = 3, 1.25, 0.6  # when a price is unusual for the route
 
 
 # --- helpers ----------------------------------------------------------------
@@ -43,11 +47,19 @@ def inbound(ctx: Context, message_id: str, kind: str) -> dict:
     return m
 
 
-def grounded_rate(message: dict, amount: float):
-    if is_per_tonne(message["text"]):
+def grounded_rate(ctx: Context, message: dict, amount: float):
+    seen = ctx.store.evidence(message)
+    if seen.per_tonne:
         raise ToolError("That message gives a per-tonne rate. Ask for the total freight for this load.")
-    if amount not in money_amounts(message["text"]):
+    if amount in seen.unclear:
+        raise ToolError(f"The two readings of {message['id']} do not agree on {amount:g}. Ask them to type the full amount in digits.")
+    if amount not in seen.money:
         raise ToolError(f"{amount:g} is not written in {message['id']}. Never guess a price; ask them to send the full amount in digits.")
+
+
+def heard_by_ai(ctx: Context, message_id: str) -> str:
+    media = ctx.store.media(message_id)
+    return f" ({NAMES[media['kind']]}, read by AI)" if media else ""
 
 
 def secrets(ctx: Context) -> list[float]:
@@ -105,6 +117,7 @@ def snapshot(store, load_id: str) -> dict:
     return {
         **{k: load[k] for k in ("id", "status", "shipper_id", "origin", "destination", "weight_tonnes", "vehicle", "material", "pickup", "customer_rate", "rate_basis")},
         "missing": missing(load),
+        "broker_notes": [redact_phones(n["text"]) for n in store.notes()],
         "transporters_asked": [{"id": t, "replied": bool(store.last_inbound(load_id, t))} for t in asked],
         "quotes": [{k: q[k] for k in ("id", "transporter_id", "amount", "charges", "tolls_included", "status")} for q in store.quotes(load_id)],
         "waiting_for_broker": [{"approval_id": a["id"], "tool": a["tool"], "args": a["args"]}
@@ -144,7 +157,7 @@ def record_load_details(ctx: Context, a: LoadDetails):
     for name in ("origin", "destination", "material", "pickup"):
         if values.get(name) and outbound_problems(values[name]):
             raise ToolError(f"{name} goes to transporters, so it cannot contain prices, phone numbers or long numbers.")
-    if a.weight_tonnes is not None and not {a.weight_tonnes, a.weight_tonnes * 1000} & all_numbers(m["text"]):
+    if a.weight_tonnes is not None and not {a.weight_tonnes, a.weight_tonnes * 1000} & ctx.store.evidence(m).numbers:
         raise ToolError(f"A weight of {a.weight_tonnes:g} tonnes is not written in {m['id']}. Ask the shipper.")
     after = {**load, **values}
     if after["vehicle"] and after["weight_tonnes"]:
@@ -152,8 +165,8 @@ def record_load_details(ctx: Context, a: LoadDetails):
         if after["weight_tonnes"] > limit:
             raise ToolError(f"{after['weight_tonnes']:g} tonnes is too heavy for {after['vehicle']} (limit {limit:g}). Ask the shipper which is right.")
     if a.shipper_rate is not None:
-        grounded_rate(m, a.shipper_rate)
-        values |= {"customer_rate": a.shipper_rate, "rate_basis": f"offered by the shipper in {m['id']}"}
+        grounded_rate(ctx, m, a.shipper_rate)
+        values |= {"customer_rate": a.shipper_rate, "rate_basis": f"offered by the shipper in {m['id']}{heard_by_ai(ctx, m['id'])}"}
     ctx.store.update("loads", "id", ctx.load_id, **values)
     if load["status"] in BEFORE_SOURCING:
         move(ctx.store, ctx.load_id, LoadStatus.INQUIRY_INCOMPLETE if missing(ctx.load) else LoadStatus.INQUIRY_RECEIVED)
@@ -175,10 +188,42 @@ def find_transporters(ctx: Context, a: NoArgs):
         raise ToolError("Record the origin and destination first.")
     asked = ctx.store.asked_transporters(ctx.load_id)
     rows = ctx.store.rows("SELECT * FROM contacts WHERE kind='transporter' AND verified=1 ORDER BY reliability DESC")
-    found = [{"id": t["id"], "name": t["business_name"], "reliability": t["reliability"], "serves_this_lane": serves_lane(t["lanes"], load["origin"], load["destination"]),
-              "already_asked": t["id"] in asked} for t in rows]
+    found = [{"id": t["id"], "name": t["business_name"], "reliability": t["reliability"] or "not rated yet", "serves_this_lane": serves_lane(t["lanes"], load["origin"], load["destination"]),
+              "already_asked": t["id"] in asked, "past": transporter_record(ctx.store, t["id"], ctx.load_id)} for t in rows]
     found.sort(key=lambda t: not t["serves_this_lane"])
-    return {"transporters": found[:10]}
+    return {"transporters": found[:10], "past_prices_on_this_route": route_prices(ctx.store, load)}
+
+
+def price_wait(ctx: Context) -> tuple[list[str], Optional[datetime]]:
+    """Who may still give a price, and until when a booking waits for them. The broker can end the wait by writing to the agent."""
+    priced = {q["transporter_id"] for q in ctx.store.quotes(ctx.load_id)}
+    asked = {m["contact_id"]: m for m in ctx.store.rows(
+        "SELECT * FROM messages WHERE load_id=? AND direction='out' AND kind='request' AND status NOT IN ('cancelled','failed') ORDER BY seq", ctx.load_id)}
+    silent = [t for t in asked if t not in priced]
+    if not silent:
+        return [], None
+    told = ctx.store.row("SELECT MAX(seq) AS seq FROM events WHERE load_id=? AND kind='broker_message'", ctx.load_id)["seq"] or 0
+    requested = ctx.store.row("SELECT MAX(seq) AS seq FROM events WHERE load_id=? AND kind='message_queued' AND json_extract(data,'$.message_kind')='request'", ctx.load_id)["seq"] or 0
+    until = max(datetime.fromisoformat(asked[t]["send_after"] or asked[t]["created_at"]) for t in silent) + timedelta(minutes=ctx.limits.price_wait_minutes)
+    return (silent, until) if told < requested and ctx.store.clock() < until else ([], None)
+
+
+def plan_price_check(ctx: Context) -> dict:
+    """Once there is a price, the app itself wakes the agent when the wait is over, whatever reminders the agent sets."""
+    ctx.store.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind='prices_due' AND status='pending'", (ctx.load_id,))
+    silent, until = price_wait(ctx)
+    if not silent or not ctx.store.quotes(ctx.load_id, "open"):
+        return {}
+    ctx.store.wake(ctx.load_id, "prices_due", {"reason": "The time for other prices is over. Compare the quotes and ask the broker to approve the best one."},
+                   until.isoformat(timespec="seconds"))
+    return {"may_still_give_a_price": silent, "you_are_woken_to_book_at": f"{until.astimezone(IST):%I:%M %p IST}"}
+
+
+def wait_for_prices(ctx: Context, a: "Book"):
+    silent, until = price_wait(ctx)
+    if silent:
+        raise ToolError(f"{', '.join(silent)} may still give a price. The broker wants the best price, so wait until {until.astimezone(IST):%I:%M %p IST}. "
+                        "You will be woken then; stop now.")
 
 
 class Transporters(Args):
@@ -205,6 +250,8 @@ def send_rate_request(ctx: Context, a: Transporters):
         if load["status"] == LoadStatus.INQUIRY_INCOMPLETE.value:
             move(ctx.store, ctx.load_id, LoadStatus.INQUIRY_RECEIVED)
         move(ctx.store, ctx.load_id, LoadStatus.RFQ_DISPATCHED)
+    if sent:
+        plan_price_check(ctx)
     return {"sent": sent, "skipped_already_asked": [t for t in a.transporter_ids if t in asked]}
 
 
@@ -229,8 +276,9 @@ class QuoteArgs(Args):
 def record_quote(ctx: Context, a: QuoteArgs):
     need_stage(ctx, SOURCING, "record a quote")
     m = inbound(ctx, a.message_id, "transporter")
-    grounded_rate(m, a.amount)
-    if a.charges and a.charges not in all_numbers(m["text"]) | money_amounts(m["text"]):
+    grounded_rate(ctx, m, a.amount)
+    seen = ctx.store.evidence(m)
+    if a.charges and a.charges not in seen.numbers | seen.money:
         raise ToolError(f"Charges of {a.charges:g} are not written in {m['id']}.")
     if any(q["message_id"] == m["id"] for q in ctx.store.quotes(ctx.load_id)):
         raise ToolError(f"A quote from {m['id']} is already recorded.")
@@ -246,7 +294,7 @@ def record_quote(ctx: Context, a: QuoteArgs):
     ctx.store.event(ctx.load_id, "quote_recorded", quote_id=quote_id, transporter_id=m["contact_id"], amount=a.amount, message_id=m["id"])
     if ctx.load["status"] == LoadStatus.RFQ_DISPATCHED.value:
         move(ctx.store, ctx.load_id, LoadStatus.QUOTES_RECEIVED)
-    return {"quote_id": quote_id}
+    return {"quote_id": quote_id, **plan_price_check(ctx)}
 
 
 def compare_quotes(ctx: Context, a: NoArgs):
@@ -256,7 +304,7 @@ def compare_quotes(ctx: Context, a: NoArgs):
     ranked = RFQAgent.rank_quotes(quotes, ctx.load["customer_rate"])
     return {"cheapest_first": [{
         "quote_id": r["quote_id"], "transporter_id": r["transporter_id"], "total_cost": r["total_cost"],
-        "tolls_included": rows[r["quote_id"]]["tolls_included"], "reliability": ctx.store.contact(r["transporter_id"])["reliability"],
+        "tolls_included": rows[r["quote_id"]]["tolls_included"], "reliability": ctx.store.contact(r["transporter_id"])["reliability"] or "not rated yet",
         "margin": r["margin_eval"] and r["margin_eval"]["gross_margin"], "margin_ok": r["margin_eval"] and r["margin_eval"]["is_safe"]} for r in ranked]}
 
 
@@ -286,6 +334,9 @@ def escalate_to_broker(ctx: Context, a: Reason):
 # --- tools that need the broker ---------------------------------------------
 def basis(ctx: Context, *contacts: str) -> dict:
     """The newest message from each side. If one changes, the approval expires."""
+    for c in contacts:
+        if ctx.store.unread_media(ctx.load_id, c):
+            raise ToolError(f"{c} sent a photo or voice note that has not been read yet. Wait for it.")
     return {c: (ctx.store.last_inbound(ctx.load_id, c) or {}).get("id") for c in contacts}
 
 
@@ -347,6 +398,14 @@ class Book(Args):
     quote_id: str
 
 
+def unusual_price(ctx: Context, total: float) -> list[str]:
+    past = route_prices(ctx.store, ctx.load)
+    if not past or past["quotes"] < ENOUGH_PAST_QUOTES or FAR_BELOW <= total / past["usual"] <= FAR_ABOVE:
+        return []
+    change = round(abs(total / past["usual"] - 1) * 100)
+    return [f"{rupees(total)} is {change}% {'above' if total > past['usual'] else 'below'} the usual {rupees(past['usual'])} on this route ({past['quotes']} past quotes)."]
+
+
 def propose_booking(ctx: Context, a: Book) -> Proposal:
     need_stage(ctx, SOURCING, "book")
     q, load = open_quote(ctx, a.quote_id), ctx.load
@@ -357,6 +416,13 @@ def propose_booking(ctx: Context, a: Book) -> Proposal:
     warnings = list(m["rejection_reasons"])
     if m["margin_percentage"] > HIGH_MARGIN_PCT:
         warnings.append("The margin is unusually high. Check that the price is for the whole load.")
+    for who, message_id in (("transporter's price", q["message_id"]), ("shipper's rate", (load["rate_basis"].partition(" in ")[2].split() or [""])[0])):
+        if media := ctx.store.media(message_id):
+            warnings.append(f"The {who} was read from a {NAMES[media['kind']]} by AI. {'Listen to it' if media['kind'] == 'voice' else 'Look at it'} before approving.")
+    warnings += unusual_price(ctx, q["amount"] + q["charges"])
+    best = min(ctx.store.quotes(ctx.load_id, "open"), key=lambda o: o["amount"] + o["charges"])
+    if best["amount"] + best["charges"] < q["amount"] + q["charges"]:
+        warnings.append(f"{ctx.store.contact(best['transporter_id'])['business_name']} gave a cheaper price: {rupees(best['amount'] + best['charges'])}.")
     if q["tolls_included"] is None:
         warnings.append("The transporter did not say whether tolls are included.")
     elif not q["tolls_included"]:
@@ -405,5 +471,5 @@ TOOLS = [
     Tool("escalate_to_broker", "Tell the broker about something you cannot or should not handle.", Reason, escalate_to_broker),
     Tool("send_counter_offer", "Ask the broker to approve a lower price offer to a transporter.", Counter, propose_counter, send_messages),
     Tool("send_customer_quote", "Ask the broker to approve sending the shipper a price.", Price, propose_customer_quote, do_customer_quote),
-    Tool("book_transporter", "Ask the broker to approve booking a quote.", Book, propose_booking, do_booking),
+    Tool("book_transporter", "Ask the broker to approve booking a quote.", Book, propose_booking, do_booking, before=wait_for_prices),
 ]

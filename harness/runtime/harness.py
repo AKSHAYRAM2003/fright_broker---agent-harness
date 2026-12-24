@@ -1,32 +1,44 @@
 """The agent loop. Everything it needs to continue is in the database, so it can stop at any point and resume."""
 import json
-from datetime import timedelta
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-from ..channels.base import ChannelError
+from ..channels.base import ChannelError, MaybeSent
 from ..domain.schemas import LoadStatus
 from ..domain.stages import OPEN, SOURCING, move
 from ..memory.store import normalize_phone
-from ..model.base import ModelError
+from ..model.base import Media, ModelError
 from ..policy import approvals
 from ..policy.limits import IST, Limits
 from ..sensors.numbers import redact_phones
 from ..tools.freight import TOOLS, snapshot
 from ..tools.registry import ToolRegistry
+from .context import fit
+from .media import NAMES, read_waiting
 
 PROMPT = (Path(__file__).parent.parent / "prompts" / "agent.md").read_text(encoding="utf-8")
 
 
 class Harness:
-    def __init__(self, store, model, channel, clock, limits: Limits = Limits()):
+    def __init__(self, store, model, channel, clock, limits: Limits = Limits(), more_tools=(), tool_problems=(), worker: bool = True):
+        """With `worker=False` it only saves what a person did. The one worker for this database sends messages and runs the agent."""
+        self.worker = worker
         self.store, self.model, self.channel, self.clock, self.limits = store, model, channel, clock, limits
-        self.registry = ToolRegistry(TOOLS, limits)
-        self._recover_sends()
+        self.registry = ToolRegistry([*TOOLS, *more_tools], limits)
+        for problem in tool_problems:
+            store.alert(None, "tool", f"An outside tool is switched off. {problem}")
+        if worker:
+            self._recover_sends()
 
     # --- things that happen to the harness ------------------------------
-    def receive(self, phone: str, text: str, external_id: Optional[str] = None, name: Optional[str] = None) -> Optional[str]:
-        """A WhatsApp message arrived. The sender is whoever owns the phone number, whatever the text claims."""
+    def receive(self, phone: str, text: str, external_id: Optional[str] = None, name: Optional[str] = None,
+                media: Optional[Media] = None, reply_to: Optional[str] = None) -> Optional[str]:
+        """A WhatsApp message arrived. The sender is whoever owns the phone number, whatever the text claims.
+
+        A photo or voice note is only saved here. It is read in `run`, and the agent is woken once there is text.
+        `reply_to` is the channel's id of our message they answered, which tells apart two loads with the same transporter."""
         s, phone = self.store, normalize_phone(phone)
         with s.tx():
             if external_id and (seen := s.row("SELECT * FROM messages WHERE external_id=?", external_id)):
@@ -35,17 +47,52 @@ class Harness:
             if not contact:
                 s.insert("contacts", id=s.next_id("SH_"), kind="shipper", phone=phone, contact_name=name)
                 contact = s.row("SELECT * FROM contacts WHERE phone=?", phone)
-            load_id = self._route(contact)
+            load_id = self._route(contact, reply_to)
             message_id = s.next_id("M")
             s.insert("messages", id=message_id, load_id=load_id, contact_id=contact["id"], direction="in", text=text, external_id=external_id,
                      status="received", created_at=s.now())
-            s.event(load_id, "message_received", message_id=message_id, sender=contact["id"], text=text)
+            s.event(load_id, "message_received", message_id=message_id, sender=contact["id"], text=text, media=media and media.kind)
+            if media:
+                s.insert("media", message_id=message_id, load_id=load_id, kind=media.kind, mime=media.mime, content=media.content, remote_id=media.remote_id, caption=text)
             if load_id is None:
-                s.alert(None, "unmatched_message", f"{contact['business_name']} wrote “{text}” but it does not clearly belong to one load.")
+                s.alert(None, "unmatched_message", self._unmatched(message_id))
                 return None
             approvals.expire_stale(s, self.registry, load_id)
-            s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(text)})
+            if not media:
+                s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(text)})
             return load_id
+
+    def _unmatched(self, message_id: str) -> str:
+        m, media = self.store.message(message_id), self.store.media(message_id)
+        what = f"sent a {NAMES[media['kind']]}" if media else f"wrote “{m['text']}”"
+        return f"{self.store.contact(m['contact_id'])['business_name']} {what} ({message_id}) but it does not clearly belong to one load."
+
+    def place_message(self, message_id: str, load_id: str):
+        """The broker says which load a message is about."""
+        s = self.store
+        with s.tx():
+            m, reason = s.message(message_id), None
+            if not m or m["direction"] != "in" or m["load_id"]:
+                raise ValueError("That message is already on a load.")
+            if not s.may_belong(m["contact_id"], load_id):
+                raise ValueError("That person is not part of this load.")
+            reason, media = self._unmatched(message_id), s.media(message_id)
+            s.update("messages", "id", message_id, load_id=load_id)
+            s.update("media", "message_id", message_id, load_id=load_id)
+            s.db.execute("UPDATE alerts SET status='resolved' WHERE kind='unmatched_message' AND reason=?", (reason,))
+            s.event(load_id, "message_placed", message_id=message_id)
+            approvals.expire_stale(s, self.registry, load_id)
+            if not media or media["status"] != "waiting":
+                contact = s.contact(m["contact_id"])
+                s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(m["text"])})
+
+    def close_alert(self, seq: int) -> bool:
+        with self.store.tx():
+            alert = self.store.row("SELECT * FROM alerts WHERE seq=? AND status='open'", seq)
+            if alert:
+                self.store.update("alerts", "seq", seq, status="closed")
+                self.store.event(alert["load_id"], "alert_closed", alert=alert["kind"], reason=alert["reason"])
+            return bool(alert)
 
     def decide(self, approval_id: str, approve: bool, override: bool = False, note: str = ""):
         """The broker's decision. Called by the app for a signed-in broker, never by the model."""
@@ -64,7 +111,8 @@ class Harness:
             load = self.store.load(load_id)
             if load["status"] == LoadStatus.CANCELLED.value:
                 raise ValueError(f"{load_id} was cancelled.")
-            self.store.update("loads", "id", load_id, held=None, retry_at=None, token_budget=max(self._budget(load), load["tokens_used"] + extra_tokens))
+            self.store.update("loads", "id", load_id, held=None, retry_at=None, token_budget=max(self.budget(load), load["tokens_used"] + extra_tokens))
+            self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind IN ('held','model')", (load_id,))
             self.store.event(load_id, "load_resumed")
 
     def cancel_load(self, load_id: str, note: str = ""):
@@ -74,6 +122,7 @@ class Harness:
             approvals.close_all(self.store, load_id, "the load was cancelled")
             self.store.stop_waiting(load_id)
             self.store.update("loads", "id", load_id, held="Cancelled by the broker.")
+            self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND status='open'", (load_id,))
             self.store.event(load_id, "load_cancelled", note=note)
 
     def pending_approvals(self) -> list[dict]:
@@ -82,19 +131,42 @@ class Harness:
     def alerts(self) -> list[dict]:
         return self.store.rows("SELECT * FROM alerts WHERE status='open' ORDER BY seq")
 
+    def add_note(self, text: str) -> str:
+        """A lasting instruction from the broker, shown to the agent on every load. Not a tool: nobody else can write one."""
+        with self.store.tx():
+            note_id = self.store.next_id("N")
+            self.store.insert("notes", id=note_id, text=text, created_at=self.store.now())
+            self.store.event(None, "note_added", note_id=note_id, text=text)
+        return note_id
+
+    def remove_note(self, note_id: str):
+        with self.store.tx():
+            self.store.update("notes", "id", note_id, removed_at=self.store.now())
+            self.store.event(None, "note_removed", note_id=note_id)
+
+    def notes(self) -> list[dict]:
+        return self.store.notes()
+
+    def usage(self, load_id: str) -> dict:
+        """What the AI used on one load. Cost is in US dollars, as reported by the gateway."""
+        rows = self.store.rows("SELECT * FROM model_calls WHERE load_id=?", load_id)
+        total = lambda key: sum(r[key] or 0 for r in rows)
+        return {"calls": len(rows), "tokens": total("tokens"), "cached": total("cached"), "cost": float(total("cost")), "seconds": float(total("seconds")),
+                "models": dict(Counter(r["model"] for r in rows))}
+
     def run(self):
         """Do everything that is due now, then return."""
         self._flush()
+        read_waiting(self)
         while load_id := self._next_load():
             try:
                 self._wake_and_run(load_id)
             except Exception as e:  # a bug must stop this load only, and be visible
-                self.store.event(load_id, "internal_error", error=repr(e))
-                self._hold(load_id, f"Something went wrong inside the app ({type(e).__name__}).")
+                self.crashed(load_id, e)
             self._flush()
 
     # --- routing --------------------------------------------------------
-    def _route(self, contact: dict) -> Optional[str]:
+    def _route(self, contact: dict, reply_to: Optional[str]) -> Optional[str]:
         s = self.store
         if contact["kind"] == "shipper":
             for load in s.rows("SELECT * FROM loads WHERE shipper_id=? ORDER BY rowid DESC", contact["id"]):
@@ -107,6 +179,9 @@ class Harness:
         mine = [l["id"] for l in s.rows("SELECT * FROM loads ORDER BY rowid") if
                 (l["status"] in SOURCING and contact["id"] in s.asked_transporters(l["id"]))
                 or (l["status"] == LoadStatus.BOOKED.value and s.trip(l["id"])["transporter_id"] == contact["id"])]
+        answered = s.row("SELECT load_id FROM messages WHERE external_id=? AND contact_id=? AND direction='out'", reply_to, contact["id"])
+        if answered and answered["load_id"] in mine:
+            return answered["load_id"]
         return mine[0] if len(mine) == 1 else None
 
     # --- the loop -------------------------------------------------------
@@ -138,23 +213,53 @@ class Harness:
 
     def _turn(self, load_id: str):
         for _ in range(self.limits.steps_per_wake):
+            if self.store.load(load_id)["held"]:  # the broker cancelled it while the model was thinking
+                return
             if not self._finish_tool_calls(load_id):
                 return
             load = self.store.load(load_id)
-            if load["tokens_used"] >= self._budget(load):
-                return self._hold(load_id, "This load used up its AI budget.")
-            messages = [{"role": "system", "content": PROMPT}, *self.store.transcript(load_id)]
+            if load["tokens_used"] >= self.budget(load):
+                return self.hold(load_id, "This load used up its AI budget.")
+            messages = [{"role": "system", "content": PROMPT}, *fit(self.store.transcript(load_id), self.limits.context_tokens)]
             try:
                 reply = self.model.complete(messages, self.registry.schemas())
             except ModelError as e:
                 return self._model_failed(load, str(e))
             with self.store.tx():
                 self.store.append_transcript(load_id, reply.message)
-                self.store.update("loads", "id", load_id, tokens_used=load["tokens_used"] + reply.tokens, failures=0, retry_at=None)
+                self.store.model_used(load_id, "agent", reply)
+                self.store.update("loads", "id", load_id, failures=0, retry_at=None)
                 if load["failures"]:
                     self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind='model'", (load_id,))
+                if not reply.message.get("tool_calls"):
+                    self._never_forget(load_id)
         if self._finish_tool_calls(load_id):
-            self._hold(load_id, f"The agent took {self.limits.steps_per_wake} steps without finishing.")
+            self.hold(load_id, f"The agent took {self.limits.steps_per_wake} steps without finishing.")
+
+    def _never_forget(self, load_id: str):
+        """The turn is over. An open load needs a reminder, a card or an alert waiting; otherwise nothing would ever wake it again.
+
+        Such a load is looked at once more a little later. If the agent then does nothing at all, the broker is told.
+        """
+        s, load = self.store, self.store.load(load_id)
+        if load["held"] or load["status"] not in OPEN:
+            return
+        if (s.row("SELECT 1 FROM wakeups WHERE load_id=? AND kind!='nothing_planned' AND status='pending'", load_id)
+                or s.row("SELECT 1 FROM approvals WHERE load_id=? AND status='pending'", load_id)
+                or s.row("SELECT 1 FROM alerts WHERE load_id=? AND kind!='forgotten' AND status='open'", load_id)):
+            s.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind='nothing_planned' AND status='pending'", (load_id,))
+            s.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind='forgotten' AND status='open'", (load_id,))
+            return
+        if s.row("SELECT 1 FROM wakeups WHERE load_id=? AND kind='nothing_planned' AND status='pending'", load_id):
+            return
+        update = json.loads(next(m for m in reversed(s.transcript(load_id)) if m["role"] == "user")["content"])
+        if any(e["kind"] == "nothing_planned" for e in update.get("events", [])):
+            asked = s.row("SELECT due_at FROM wakeups WHERE load_id=? AND kind='nothing_planned' AND status='done' ORDER BY seq DESC", load_id)
+            if not s.row("SELECT 1 FROM messages WHERE load_id=? AND direction='out' AND created_at>=?", load_id, asked["due_at"]):
+                return s.alert(load_id, "forgotten", "The agent has nothing planned for this load, so it is standing still. Tell the agent what to do next, or cancel the load.")
+        due = self.limits.send_time(self.clock() + timedelta(minutes=self.limits.check_after_minutes))
+        s.wake(load_id, "nothing_planned", {"reason": "This load is open but has no reminder, approval card or alert. Take the next step, set a reminder, or tell the broker."},
+               due.astimezone(timezone.utc).isoformat(timespec="seconds"))
 
     def _finish_tool_calls(self, load_id: str) -> bool:
         """Runs tool calls that have no result yet. False when the model has ended its turn.
@@ -174,25 +279,36 @@ class Harness:
             for c in message["tool_calls"]:
                 if c["id"] in answered:
                     continue
+                name, args = c["function"]["name"], c["function"]["arguments"]
+                # An outside tool changes nothing here, so it runs first: a slow one must not lock the database.
+                answer = self.registry.call(self.store, load_id, name, args) if self.registry.is_outside(name) else None
                 with self.store.tx():
-                    result = self.registry.call(self.store, load_id, c["function"]["name"], c["function"]["arguments"])
+                    result = answer or self.registry.call(self.store, load_id, name, args)
                     self.store.append_transcript(load_id, {"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, ensure_ascii=False)})
                     approvals.expire_stale(self.store, self.registry, load_id)
             return True
         return False
 
-    def _budget(self, load: dict) -> int:
+    def budget(self, load: dict) -> int:
         return load["token_budget"] or self.limits.tokens_per_load
 
-    def _hold(self, load_id: str, reason: str):
+    def hold(self, load_id: str, reason: str):
         with self.store.tx():
+            if self.store.load(load_id)["held"]:
+                return
             self.store.update("loads", "id", load_id, held=reason)
             self.store.alert(load_id, "held", reason + " It is paused until you resume it.")
+
+    def crashed(self, load_id: str, e: Exception):
+        self.store.event(load_id, "internal_error", error=repr(e))
+        self.hold(load_id, f"Something went wrong inside the app ({type(e).__name__}).")
 
     def _model_failed(self, load: dict, reason: str):
         failures = load["failures"] + 1
         wait = min(5 * 2 ** (failures - 1), 60)
         with self.store.tx():
+            if self.store.load(load["id"])["held"]:
+                return
             retry = self.clock() + timedelta(minutes=wait)
             self.store.update("loads", "id", load["id"], failures=failures, retry_at=retry.isoformat(timespec="seconds"))
             self.store.event(load["id"], "model_failed", reason=reason, retry_in_minutes=wait)
@@ -201,23 +317,42 @@ class Harness:
 
     # --- sending --------------------------------------------------------
     def _flush(self):
+        if not self.worker:
+            return
         s = self.store
         for m in s.rows("SELECT * FROM messages WHERE direction='out' AND status='queued' AND send_after<=? ORDER BY seq", s.now()):
-            s.update("messages", "id", m["id"], status="sending")  # saved first: a crash from here on is never re-sent
+            # Saved first: a crash from here on is never re-sent. A message cancelled a moment ago is left alone.
+            if not s.db.execute("UPDATE messages SET status='sending' WHERE id=? AND status='queued'", (m["id"],)).rowcount:
+                continue
             try:
-                self.channel.send(s.contact(m["contact_id"])["phone"], m["text"], m["id"])
+                self._check_window(m["contact_id"])
+                sent_as = self.channel.send(s.contact(m["contact_id"])["phone"], m["text"], m["id"])
+            except MaybeSent as e:
+                with s.tx():
+                    self._unsure(m, str(e))
+                continue
             except ChannelError as e:
                 with s.tx():
                     s.update("messages", "id", m["id"], status="failed")
                     s.alert(m["load_id"], "send_failed", f"Message {m['id']} to {m['contact_id']} was not delivered: {e}")
                 continue
             with s.tx():
-                s.update("messages", "id", m["id"], status="sent")
+                s.update("messages", "id", m["id"], status="sent", external_id=sent_as)
                 s.event(m["load_id"], "message_sent", message_id=m["id"])
 
     def _recover_sends(self):
         s = self.store
         with s.tx():
             for m in s.rows("SELECT * FROM messages WHERE status='sending'"):
-                s.update("messages", "id", m["id"], status="unknown")
-                s.alert(m["load_id"], "send_unknown", f"The app stopped while sending {m['id']} to {m['contact_id']}. Check WhatsApp before sending it again.")
+                self._unsure(m, "The app stopped while sending.")
+
+    def _unsure(self, m: dict, why: str):
+        self.store.update("messages", "id", m["id"], status="unknown")
+        self.store.alert(m["load_id"], "send_unknown", f"{why} Message {m['id']} to {m['contact_id']} may not have gone out. Check WhatsApp before sending it again.")
+
+    def _check_window(self, contact_id: str):
+        """WhatsApp takes free text only for a day after the person last wrote."""
+        window = getattr(self.channel, "reply_window", None)
+        last = window and self.store.row("SELECT created_at FROM messages WHERE contact_id=? AND direction='in' ORDER BY seq DESC LIMIT 1", contact_id)
+        if window and (not last or self.clock() - datetime.fromisoformat(last["created_at"]) >= window):
+            raise ChannelError("They have not written in the last 24 hours, so WhatsApp only allows an approved template. Ask them to message you first.")

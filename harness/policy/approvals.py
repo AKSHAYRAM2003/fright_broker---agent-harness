@@ -62,6 +62,7 @@ def expire_stale(store, registry, load_id: str) -> list[str]:
 
 
 def decide(store, registry, approval_id: str, approve: bool, override: bool, note: str):
+    who = store.actor and store.actor["name"]
     with store.tx():
         card = store.row("SELECT * FROM approvals WHERE id=?", approval_id)
         if not card:
@@ -77,6 +78,7 @@ def decide(store, registry, approval_id: str, approve: bool, override: bool, not
             raise ApprovalError(f"{approval_id} is no longer open: {card['status']}. {card['note'] or ''}".strip())
         if not approve:
             _close(store, card, "rejected", note)
+            store.update("approvals", "id", approval_id, decided_by=who)
             if card["tool"] == "book_transporter":
                 store.update("quotes", "id", card["args"]["quote_id"], status="rejected")
             settle_stage(store, load_id)
@@ -85,6 +87,7 @@ def decide(store, registry, approval_id: str, approve: bool, override: bool, not
         if card["needs_override"] and not override:
             raise ApprovalError("This is below your margin limit. Approve again with override if you really want it. " + " ".join(card["warnings"]))
         _close(store, card, "executed", note)
+        store.update("approvals", "id", approval_id, decided_by=who)
         registry.execute_approved(store, card)
         # Any other open card was made before this decision, so the broker should see it afresh.
         close_all(store, load_id, f"you approved {approval_id} after this card was made")

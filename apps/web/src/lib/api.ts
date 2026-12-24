@@ -1,0 +1,220 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export type Me = { id: string; name: string; email: string; role: "owner" | "dispatcher"; business: string };
+
+export type Message = {
+  seq: number;
+  id: string;
+  load_id: string | null;
+  who: "shipper" | "transporter";
+  name: string;
+  direction: "in" | "out";
+  text: string;
+  status: string;
+  send_after: string | null;
+  at: string;
+  media: "image" | "voice" | null;
+  media_status: string | null;
+  could_be?: string[];
+};
+
+export type LoadSummary = {
+  id: string;
+  status: string;
+  shipper: string;
+  origin: string | null;
+  destination: string | null;
+  weight_tonnes: number | null;
+  vehicle_name: string | null;
+  material: string | null;
+  pickup: string | null;
+  customer_rate: number | null;
+  rate_basis: string | null;
+  held: string | null;
+  open: boolean;
+  missing: string[];
+  asked: number;
+  quotes_open: number;
+  best: { name: string; amount: number } | null;
+  waiting: boolean;
+  created_at: string;
+};
+
+export type Approval = {
+  id: string;
+  load_id: string;
+  tool: "book_transporter" | "send_counter_offer" | "send_customer_quote";
+  status: "pending" | "executed" | "rejected" | "expired";
+  note: string | null;
+  decided_by: string | null;
+  needs_override: boolean;
+  warnings: string[];
+  created_at: string;
+  sources: Message[];
+  facts: {
+    transporter?: string;
+    amount: number;
+    quoted?: number;
+    charges?: number;
+    customer_rate?: number | null;
+    best_transporter_cost?: number | null;
+    margin?: number | null;
+    margin_pct?: number;
+    advance?: number;
+    balance?: number;
+    messages: { to: string; name: string; text: string }[];
+  };
+};
+
+export type Alert = { seq: number; load_id: string | null; kind: string; reason: string; created_at: string };
+
+export type Desk = {
+  loads: LoadSummary[];
+  approvals: Approval[];
+  alerts: Alert[];
+  agent: { practice: boolean; running: boolean; problem: string | null };
+  totals: { open: number; booked: number; margin: number };
+};
+
+export type LoadDetail = LoadSummary & {
+  usage: { calls: number; tokens: number; cost: number };
+  messages: Message[];
+  quotes: { id: string; name: string; amount: number; charges: number; tolls_included: number | null; status: string; created_at: string }[];
+  approvals: Approval[];
+  alerts: Alert[];
+  trip: { id: string; name: string; amount: number; customer_rate: number; margin: number } | null;
+  events: { seq: number; kind: string; at: string; by: string | null; text: string }[];
+};
+
+export type Transporter = { id: string; business_name: string; contact_name: string; phone: string; lanes: string[]; active: number };
+
+/** A full page load on purpose: it clears the signed-out person's loads from memory. */
+export function toLogin() {
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+  window.location.assign("/login");
+}
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function api<T = { ok: true }>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      headers: { "X-HappyFreight": "1", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError("No connection. Check your network.", 0);
+  }
+  const data = await response.json().catch(() => null);
+  if (response.ok && data !== null) return data as T;
+  const detail = data?.detail;
+  throw new ApiError(
+    typeof detail === "string"
+      ? detail
+      : Array.isArray(detail)
+        ? detail.map((d: { loc: string[]; msg: string }) => `${d.loc.at(-1)}: ${d.msg}`).join(". ")
+        : "The HappyFreight service is not answering. Start it with: uv run python -m harness.api --practice",
+    response.status,
+  );
+}
+
+/** Reads a path now and every few seconds. Old data stays on screen, with the error, if a later read fails. */
+export function usePoll<T>(path: string | null, every = 2500) {
+  const [state, setState] = useState<{ path: string | null; data?: T; error?: string }>({ path: null });
+  const asked = useRef(0);
+  const shown = useRef(0);
+
+  const refresh = useCallback(async () => {
+    if (!path) return;
+    const turn = ++asked.current;
+    const show = (next: (old: { path: string | null; data?: T }) => { path: string; data?: T; error?: string }) => {
+      if (turn < shown.current) return; // a slow old answer must not replace a newer one
+      shown.current = turn;
+      setState(next);
+    };
+    try {
+      const data = await api<T>(path);
+      show(() => ({ path, data }));
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        toLogin();
+        return;
+      }
+      show((old) => ({ path, data: old.path === path ? old.data : undefined, error: (e as Error).message }));
+    }
+  }, [path]);
+
+  useEffect(() => {
+    const look = () => {
+      if (!document.hidden) void refresh();
+    };
+    look();
+    const timer = setInterval(look, every);
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [refresh, every]);
+
+  const mine = state.path === path;
+  return { data: mine ? state.data : undefined, error: mine ? state.error : undefined, refresh };
+}
+
+/** Runs one action at a time and keeps its error to show beside the button. */
+export function useAction(after?: () => unknown) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const run = async (work: () => Promise<unknown>) => {
+    if (busy) return false;
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+      await after?.();
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      await after?.();
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, run };
+}
+
+export const rupees = (n: number | null | undefined) =>
+  n === null || n === undefined ? "Not known" : `${n < 0 ? "−" : ""}₹${Math.abs(n).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+
+export const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+export const route = (l: { origin: string | null; destination: string | null }) => `${l.origin ?? "Pickup?"} → ${l.destination ?? "Delivery?"}`;
+
+export type Tone = "red" | "amber" | "green" | "blue" | "grey";
+
+export function stage(l: LoadSummary): { label: string; tone: Tone } {
+  if (l.status === "CANCELLED") return { label: "Cancelled", tone: "grey" };
+  if (l.held) return { label: "Paused", tone: "red" };
+  if (l.waiting) return { label: "Needs you", tone: "red" };
+  const known: Record<string, { label: string; tone: Tone }> = {
+    INQUIRY_RECEIVED: { label: "New enquiry", tone: "blue" },
+    INQUIRY_INCOMPLETE: { label: "Details missing", tone: "amber" },
+    RFQ_DISPATCHED: { label: "Waiting for prices", tone: "blue" },
+    QUOTES_RECEIVED: { label: "Prices in", tone: "blue" },
+    BOOKED: { label: "Booked", tone: "green" },
+  };
+  return known[l.status] ?? { label: l.status.replaceAll("_", " ").toLowerCase(), tone: "grey" };
+}

@@ -5,6 +5,7 @@ __pycache__/
 
 # Environments
 .env
+.env.new
 .venv/
 env/
 venv/
@@ -43,3 +44,6 @@ skills-lock.json
 .gemini/
 .impeccable/
 .freebuff/
+
+# Eval reports
+/evals/results/

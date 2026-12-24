@@ -6,7 +6,7 @@ from harness.settings import ROOT
 
 def run(*args):
     return subprocess.run([sys.executable, "-m", "harness.cli", *args], cwd=ROOT, capture_output=True, text=True,
-                          env={"PATH": "", "PYTHONIOENCODING": "utf-8", "MODEL_API_KEY": "", "MODEL_NAME": "", "MODEL_BASE_URL": ""})
+                          env={"PATH": "", "PYTHONIOENCODING": "utf-8", "OPENROUTER_API_KEY": "", "EXPERIENTIAL_API_KEY": "", "MODEL_NAME": ""})
 
 
 def test_demo_books():
@@ -21,4 +21,4 @@ def test_demo_reject_books_nothing():
 
 def test_live_without_a_key_explains():
     r = run("--live")
-    assert r.returncode == 2 and "MODEL_API_KEY" in r.stderr
+    assert r.returncode == 2 and "OPENROUTER_API_KEY" in r.stderr

@@ -1,0 +1,105 @@
+"""One background worker per broker. It is the only part that runs the agent and sends messages; the API just saves what people did and wakes it."""
+import fcntl
+import logging
+import threading
+from pathlib import Path
+from typing import Callable
+
+from ..memory.store import Store
+from ..runtime.harness import Harness
+
+log = logging.getLogger("harness.worker")
+EVERY = 2  # seconds between looks for reminders and retries
+
+
+class AlreadyRunning(Exception):
+    pass
+
+
+class Worker:
+    def __init__(self, db: Path, build: Callable[[Store], Harness], clock):
+        self.db, self.build, self.clock = db, build, clock
+        self.harness = self.problem = self.failed = None
+        self.asked = self.done = 0
+        self.stopping = False
+        self.changed = threading.Condition()
+        self.thread = threading.Thread(target=self._work, name=f"worker-{db.stem}", daemon=True)
+
+    def start(self):
+        self.thread.start()
+        with self.changed:
+            self.changed.wait_for(lambda: self.harness or self.failed)
+        if self.failed:
+            raise self.failed
+
+    def wake(self) -> int:
+        with self.changed:
+            self.asked += 1
+            self.changed.notify_all()
+            return self.asked
+
+    def settle(self, seconds: float = 20):
+        """Waits until everything due now is done."""
+        ticket = self.wake()
+        with self.changed:
+            if not self.changed.wait_for(lambda: self.done >= ticket, seconds):
+                raise TimeoutError("The worker is still busy.")
+
+    def stop(self, seconds: float = 5):
+        """Stopping in the middle of an AI answer is safe: everything needed to continue is saved."""
+        with self.changed:
+            self.stopping = True
+            self.changed.notify_all()
+        self.thread.join(seconds)
+
+    def _work(self):
+        self.db.parent.mkdir(parents=True, exist_ok=True)
+        with open(f"{self.db}.lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # freed by the system even after a crash
+                store = Store(self.db, self.clock)
+                harness = self.build(store)
+            except Exception as e:
+                e = AlreadyRunning(f"Another program is already running {self.db.name}.") if isinstance(e, BlockingIOError) else e
+                with self.changed:
+                    self.failed = e
+                    self.changed.notify_all()
+                return
+            with self.changed:
+                self.harness = harness
+                self.changed.notify_all()
+            while not self.stopping:
+                ticket = self.asked
+                try:
+                    harness.run()
+                    self.problem = None
+                except Exception as e:
+                    log.exception("worker %s", self.db.stem)
+                    self.problem = f"The agent stopped ({type(e).__name__}) and will keep trying."
+                with self.changed:
+                    self.done = ticket
+                    self.changed.notify_all()
+                    self.changed.wait_for(lambda: self.stopping or self.asked > ticket, EVERY)
+            store.close()
+
+
+class Workers:
+    def __init__(self, folder: Path, build, clock):
+        self.folder, self.build, self.clock = folder, build, clock
+        self.running: dict[str, Worker] = {}
+
+    def path(self, broker_id: str) -> Path:
+        return self.folder / f"{broker_id}.db"
+
+    def start(self, broker_id: str):
+        worker = Worker(self.path(broker_id), self.build, self.clock)
+        worker.start()
+        self.running[broker_id] = worker
+
+    def all(self) -> list[Worker]:
+        return list(self.running.values())
+
+    def stop(self):
+        for w in self.all():
+            w.stop()
+        self.running.clear()

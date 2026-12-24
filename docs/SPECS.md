@@ -1,6 +1,6 @@
 # HappyFreight: Specs
 
-Exact behaviour of the agent harness. Everything in sections 1–8 is **built**; the tests named are in `tests/`. Section 9 is **planned**.
+Exact behaviour of the agent harness. Everything in sections 1–14 is **built**; the tests named are in `tests/`. Section 15 is **planned**.
 
 ## 1. Tools
 
@@ -21,18 +21,20 @@ Arguments are checked against a schema; unknown fields are refused. Every call r
 | `send_counter_offer` | **ask** | `quote_id`, `amount` | not lower than the quote; quote not open |
 | `send_customer_quote` | **ask** | `amount` | details missing |
 | `book_transporter` | **ask** | `quote_id` | quote not open; no customer rate |
+| `trucks__suggest_trucks` | auto | `weight_tonnes` | outside tool, see section 11 |
 | anything else | **deny** | | always |
 
 Permissions live in `harness/policy/permissions.py`. A new tool is denied until it is listed there.
 
 ## 2. Prices
 
-1. The amount must be written in the named message, in digits. Understood: `46000`, `46,000`, `1,25,000`, `₹`/`Rs`, `46k`, `46.5k`, `48 hazaar/हजार/ಸಾವಿರ`, `1.2 lakh`, and Hindi or Kannada digits.
+1. The amount must be written in the named message, in digits. Understood: `46000`, `46,000`, `1,25,000`, `₹`/`Rs`, `46k`, `46.5k`, `48 hazaar/हजार/ಸಾವಿರ`, `1.2 lakh`, `1 lakh 46 hazaar` (one amount, 1,46,000), and Hindi or Kannada digits. A range such as `45-46k` is not a price.
 2. Phone numbers, vehicle numbers, dates and weights are not prices.
 3. Messages giving a per-tonne rate are refused; the agent must ask for the total.
 4. The sender must be a transporter on this load, identified by phone number.
 5. If the same transporter sent a newer price, only the newest can be used. It replaces their earlier quote.
 6. One message gives at most one quote.
+7. In a photo or voice note, a number counts only if two readings agree on it (section 9).
 
 Margin = customer rate − transporter price − charges. Safe means at least **₹2,500 and 5%**. Payment split: 70% advance, 1% TDS.
 
@@ -58,7 +60,7 @@ A card stores: the facts, warnings, whether an override is needed, and **the exa
 - **Expires** when either side writes, details change, a newer card replaces it, another card on the load is approved, or the load is cancelled.
 - **Below the margin floor**, approval without `override` is refused and the card stays open.
 - **Rejecting a booking** closes that quote for good. The same request cannot be made again.
-- **Warnings** cover low margin, margin over 30%, tolls extra or unknown, vehicle papers not checked, and a shipper who has not clearly accepted the price.
+- **Warnings** cover low margin, a cheaper price that is open, margin over 30%, tolls extra or unknown, vehicle papers not checked, a shipper who has not clearly accepted the price, a price or rate read from a photo or voice note, and a total more than 25% above or 40% below the usual price on the route (from 3 past quotes).
 - **Approving a booking** in one transaction: trip saved, stage changed, reminders and unsent agent messages cancelled, confirmations queued.
 
 ## 5. Wake-ups
@@ -70,6 +72,8 @@ A card stores: the facts, warnings, whether an override is needed, and **the exa
 | `approval_expired` | broker tried to approve an outdated card |
 | `broker_message` | broker gave an instruction. Never counts as approval |
 | `timer` | reminder due |
+| `prices_due` | the time for other prices is over (section 6) |
+| `nothing_planned` | the load was left open with no reminder, card or alert (section 6) |
 
 Events due together are handled in one turn. A repeated WhatsApp delivery with the same ID is ignored.
 
@@ -80,18 +84,29 @@ Events due together are handled in one turn. A repeated WhatsApp delivery with t
 | Limit | Value | When reached |
 |---|---|---|
 | Model calls per wake-up | 12 | load held, broker told |
-| Tokens per load | 200,000 | load held, broker told. Checked before each call, so the last call may go over |
+| History sent per call | about 16,000 tokens | older turns become a short record (section 10) |
+| Tokens per load, including photo and voice reading | 200,000 | load held, broker told. Checked before each call, so the last call may go over |
 | Messages in a row without a reply | 2 | refused, broker told |
 | Transporters per load | 8 | refused |
 | Reminders waiting | 5 | refused |
+| Wait for other prices before a booking | 30 minutes | see below |
 
 Defaults are in `harness/policy/limits.py`.
+
+**The best price, not the first.** A booking card is refused while someone asked for a rate has given none, for 30 minutes after the last such request was sent. Once there is a price, the app wakes the agent when the wait ends, whatever reminders the agent set. A new rate request restarts the wait. The broker ends it by writing to the agent. Cards already open are not affected. The practice agent waits 1 minute.
+
+**No load is forgotten.** When the agent's turn ends, an open load must have a reminder, an approval card or an open alert. If it has none, the app looks at it again after 30 minutes (8am if that is at night) and tells the agent so. If the agent then neither writes to anyone nor plans anything, the broker is told once. The check is saved together with the agent's last answer, so a crash cannot lose it. An alert the broker has not closed counts as "the broker knows".
 
 ## 7. Failures
 
 | Failure | Result |
 |---|---|
 | Gateway down, bad key, empty or cut-off answer | Load waits, broker told once, retry after 5, 10, 20, 40, 60 min |
+| One model down, others set | The next model in `MODEL_FALLBACKS` answers; the failed one rests 5 minutes |
+| Photo or voice reader down | Retry after 2 and 4 min, then the sender is asked to type; broker told |
+| Provider's key removed | Its models are skipped and named at start; the rest carry on |
+| WhatsApp gives no clear answer to a send | Marked unknown, never re-sent; the broker is asked to check |
+| Outside tool slow, broken or changed | The agent is told to continue without it |
 | Invalid tool arguments | Error goes back to the model |
 | Message definitely not delivered | Marked failed, broker told |
 | App stopped while sending | Marked unknown, not re-sent, broker told |
@@ -111,33 +126,144 @@ Defaults are in `harness/policy/limits.py`.
 | Model sees no phone numbers | `test_model_never_sees_phone_numbers` |
 | Restart keeps one booking | `test_restart_during_pending_approval_gives_one_booking` |
 | Crash never repeats a send | `test_crash_while_sending_is_not_resent` |
+| Numbers need two agreeing readings | `test_price_is_refused_when_the_two_readings_differ` |
+| Unheard voice note blocks booking | `test_unheard_voice_note_blocks_booking` |
+| Only the broker writes notes | `test_people_cannot_write_broker_notes` |
+| Changed outside tool is not loaded | `test_a_tool_that_changed_since_it_was_approved_is_not_loaded` |
+| Private details stay out of outside tools | `test_private_details_are_not_sent_out` |
+| Only Meta-signed requests are accepted | `test_only_meta_signed_requests_are_accepted` |
+| Nobody outside the test list is messaged | `test_nobody_outside_the_test_list_is_ever_messaged` |
+| Unsure send is not repeated | `test_uncertain_send_is_not_repeated_and_is_settled_by_the_delivery_report` |
+| No open load is forgotten | `test_an_agent_that_does_nothing_is_asked_again_then_the_broker_is_told`, `test_a_person_who_never_answers_is_noticed` |
 | Outage waits and recovers | `test_model_outage_waits_alerts_once_and_recovers` |
 
-**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same nine run offline or on a real model:
+**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 18 run offline or on a real model:
 
 ```bash
 uv run python evals/run_scenarios.py
 ```
 
-A model is ready for the pilot when it passes all nine in five runs in a row.
+A model is ready for the pilot when it passes all 19 in five runs in a row, and saves no wrong value in the language and media cases.
 
-**Language cases** (`evals/run_language.py`) currently score the old rules-only parser: 15 of 17. It cuts off some Kannada city names. An earlier 17 of 17 did not check city names or cargo.
+**Language cases** (`evals/run_language.py`): 17 enquiries and quotes in five languages plus 11 difficult prices, each sent through the agent. A *wrong* value was saved; a *missed* one was left out, so the agent would ask. `--old` scores the old rules-only parser: 15 of 17.
 
-## 9. Planned
+**Media cases** (`evals/run_media.py`): 6 voice notes and 4 photos. All are synthetic.
 
-**Language cases on a real model.** Feed each case through the agent and compare the saved load. English spellings of Hindi and Kannada names are already in the dataset.
+Offline runs prove the harness. Only `--live` runs say anything about a model. They print an estimate, need `--yes`, and stop at `--max-usd`.
 
-**Dashboard API** (a small FastAPI service over the existing `Harness` methods):
+## 9. Photos and voice notes
 
-| Request | Method behind it |
+| Step | Rule |
 |---|---|
-| `GET /loads`, `GET /loads/{id}` | store reads |
-| `GET /approvals`, `GET /alerts` | `pending_approvals()`, `alerts()` |
-| `POST /approvals/{id}/decision` | `decide()` |
-| `POST /loads/{id}/messages` | `tell_agent()` |
-| `POST /loads/{id}/resume`, `/cancel` | `resume_load()`, `cancel_load()` |
-| `POST /webhooks/whatsapp` | `receive()`, after checking Meta's signature |
+| Arrive | Saved, not read. Any open card for that person expires |
+| Accept | Voice: ogg, mp3, m4a, aac, wav. Photo: jpeg, png, webp. At most 16 MB |
+| Read | Twice, from different models if two are set. Each reading is saved, so none is paid for twice |
+| Trust | Only numbers in **both** readings, and never one next to `[unclear]`. The sender's typed caption counts as typed text |
+| Tell the agent | First reading as text, marked as written down by AI, with any numbers the readings disagree on |
+| Cannot be read, or no reader set | The agent asks the sender to type it |
+| Booking | Refused while a note from either side is unread. The card tells the broker to listen or look |
 
-Sign-in is required before any of these is reachable from outside one machine; decisions must record who made them.
+The recording or photo itself goes to the reader models, **including any phone number in it**. The agent model gets the text with phone numbers hidden. Readers are off until `MODEL_IMAGE` and `MODEL_VOICE` are set.
+
+## 10. Memory
+
+| Memory | Holds | Written by |
+|---|---|---|
+| Load state | Current details, quotes, open cards. Sent fresh with every update | Tools, after checks |
+| History | Every turn, kept in full in the database. The model gets the newest turns whole, and before them a short record written by code: what people said, what was done, what the broker decided | The harness |
+| Route and transporter record | Past quotes for the same route and vehicle; how often each transporter was asked, replied, quoted, was booked | Computed from saved loads |
+| Broker notes | Lasting instructions, shown on every load | Only the broker: `add_note`, `remove_note` |
+
+Broker instructions are never dropped from the record. Other old lines are dropped oldest first, and the number dropped is stated.
+
+## 11. Outside tools (MCP)
+
+Servers are listed in `harness/tools/mcp.json`. A tool is available only if **all** are true: it is named there with its fingerprint, the fingerprint still matches, and `server__tool` is `AUTO` in `permissions.py`.
+
+- They only look things up. One marked `ASK` is refused.
+- Arguments with a price, a phone number or a party's name are not sent.
+- Answers are cut to 4,000 characters, have phone numbers hidden, and are treated as information.
+- They get none of our keys, and 15 seconds to answer. Remote servers must use https. Servers that need sign-in are not supported yet.
+
+`uv run python -m harness.tools.mcp` lists tools and fingerprints.
+
+## 12. Models
+
+Providers are listed in `harness/model/providers.py`. Each has one key in `.env`, and both can be used together. Models are written `provider:model`.
+
+| Provider | Key | Privacy |
+|---|---|---|
+| `openrouter` | `OPENROUTER_API_KEY` | Every request asks for hosts that do not store or train on the data |
+| `experiential` | `EXPERIENTIAL_API_KEY` | An account setting there: turn on "no training"; zero retention needs a paid plan |
+
+`python -m harness.keys` shows whether each key works. `set <provider>` adds one, `remove <provider>` switches it off. To delete a provider for good, remove its entry from the file.
+
+| Setting | Used for |
+|---|---|
+| `MODEL_NAME` | Normal steps |
+| `MODEL_FALLBACKS` | In order, when the main model does not answer |
+| `MODEL_STRONG` | The rest of a turn, after two refused actions in a row |
+| `MODEL_IMAGE`, `MODEL_VOICE` | Reading photos and voice notes |
+
+One model's private reasoning is never sent to another. Experiential Labs refuses message fields that OpenAI does not define, so reasoning is not replayed there at all. An answer left empty by this is not sent back, because providers refuse it. Every answer is recorded with model, tokens, cached tokens, cost and seconds; `Harness.usage(load_id)` adds them up.
+
+## 13. WhatsApp
+
+`python -m harness.serve`, for listed test numbers only. Setup is in [WHATSAPP](WHATSAPP.md).
+
+| Step | Rule |
+|---|---|
+| Arrive | Signature checked, saved to `inbox`, then answered. The raw copy is deleted once handled |
+| Sender | Must be on the test list. Others are reported by their last four digits and not read |
+| Transporter with several loads | A swipe reply goes to the load of the message it answers. Otherwise the broker is asked |
+| Voice note or photo | Blocks booking from the moment it arrives, before it is downloaded |
+| Reaction | Ignored. A thumbs up is not an acceptance |
+| Send | Only to listed numbers, and only within 24 hours of their last message |
+| Delivery report | Moves forward only: sent, delivered, read. A failure is explained to the broker |
+
+## 14. Dashboard API
+
+`python -m harness.api`, port 8010, this computer only. The dashboard passes `/api/*` on to it. WhatsApp is simulated here.
+
+**Who does what.** One worker per broker runs the agent and sends. A request saves what the person did and wakes the worker, which also looks for reminders every 2 seconds. Only one service can run a broker's file.
+
+| Request (under `/api`) | Does |
+|---|---|
+| `POST signup`, `login`, `logout`; `GET me`, `health` | Accounts and state |
+| `GET team`; `POST`, `DELETE team` | People. Changes: owner only |
+| `GET desk`, `loads/{id}`, `messages`, `media/{id}` | What the screens show |
+| `POST approvals/{id}/decision` | `approve`, `override`, `note`, through `decide()` |
+| `POST loads/{id}/tell`, `resume`, `cancel` | Instruct, resume or cancel |
+| `POST alerts/{seq}/close` | Close an alert |
+| `POST messages/{id}/place` | Put an unclear message on a load |
+| `GET`, `POST`, `PATCH transporters` | List, add, edit, pause |
+| `GET`, `POST`, `DELETE notes` | Broker's lasting notes |
+| `POST simulate` | Pretend a shipper or transporter wrote |
+
+| Rule | Value |
+|---|---|
+| Sign-in | Needed for everything except `health`, `signup`, `login`, `logout` |
+| Roles | Owner and dispatcher both run and approve loads. Only the owner adds or removes people |
+| Data | Each broker's own file, chosen from the session |
+| Names | Every decision and logged action by a person carries their name |
+| Password | At least 10 characters; 5 wrong tries, then 15 minutes' wait |
+| Session | 12 hours, or 30 days if asked. Ends on sign-out, removal or password reset |
+| Changes | Need the header `X-HappyFreight: 1`; at most 64 KB |
+| Refusals | 400 not valid, 401 not signed in, 403 not allowed, 404 not yours or not there, 409 card cannot be approved, 429 too many tries |
+
+A forgotten password is reset with `python -m harness.api.accounts reset <email>`; add `--data data/practice` for practice accounts.
+
+**Practice agent** (`--practice`): fixed rules, not AI, no key and no cost. It uses the same tools and approvals, keeps its data in `data/practice`, and has no quiet hours. Never use it for real loads.
+
+| Rule | Test |
+|---|---|
+| Whole load through the API | `test_a_load_is_booked_through_the_api_alone` |
+| Restart loses nothing | `test_restart_midway_loses_nothing` |
+| Pressed many times, booked once | `test_two_people_pressing_approve_books_once` |
+| Brokers are kept apart | `test_one_broker_cannot_see_or_approve_anothers_load` |
+| Every decision has a name | `test_every_decision_has_a_name_on_it` |
+| Nothing opens without sign-in | `test_every_address_needs_sign_in` |
+
+## 15. Planned
 
 **After booking.** `DRIVER_ASSIGNED` needs an active registration, fitness, permit and insurance. The check exists in `harness/domain/compliance.py`; a real data source does not. `POD_VERIFIED` needs a stamp confidence above 0.80 and no unresolved damage notes.
