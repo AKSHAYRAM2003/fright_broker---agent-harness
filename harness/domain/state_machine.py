@@ -48,6 +48,7 @@ class LoadStateMachine:
         },
         LoadStatus.DRIVER_ASSIGNED: {
             LoadStatus.LOADING_COMPLETED,
+            LoadStatus.BOOKED,          # Broker changed the vehicle, driver or papers before loading
             LoadStatus.CANCELLED,
         },
         LoadStatus.LOADING_COMPLETED: {

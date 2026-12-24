@@ -12,10 +12,13 @@ import sys
 import threading
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .backup import BackupError, refuse_unfinished
 from .channels import whatsapp
 from .cli import command, show
+from .memory.lock import AlreadyRunning, only_one
 from .memory.store import Store
 from .model.router import router_from_env
 from .runtime import inbox
@@ -26,7 +29,9 @@ from .tools import mcp
 PATH, MAX_BODY = "/webhooks/whatsapp", 4 * 1024 * 1024
 HELP = """  transporter +919800000000 BLR-BHW,BLR-PUN Name of business     add one before they first write
   approve AP1 [override]     reject AP1 <reason>     tell L1 <instruction>     resume L1
-  note <lasting rule>        forget N1     notes     status     quit"""
+  note <lasting rule>        forget N1     notes     status     quit
+  pause                      stop all sending and the AI     resume-all     carry on
+  delete-person SH_1         remove someone's data for good, when they ask; also takes a phone number"""
 
 
 def webhook(port: int, db, secret: str, verify_token: str) -> ThreadingHTTPServer:
@@ -100,6 +105,15 @@ def main():
         channel, model = whatsapp.from_env(env), router_from_env(env)
     except ValueError as e:
         p.exit(2, f"{e}\n")
+    try:
+        with only_one(a.db):  # a second copy would send too, and a restore must not replace the file now
+            refuse_unfinished(Path(a.db).parent)
+            start(a, env, channel, model)
+    except (AlreadyRunning, BackupError) as e:
+        p.exit(2, f"{e}\n")
+
+
+def start(a, env, channel, model):
     tools, problems = mcp.from_file()
     clock = lambda: datetime.now(timezone.utc)
     h = Harness(Store(a.db, clock), model, channel, clock, more_tools=tools, tool_problems=problems)

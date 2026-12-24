@@ -50,15 +50,16 @@ flowchart TD
 | Folder | Job |
 |---|---|
 | `harness/runtime/` | The loop, context, photo and voice reading, wake-ups, message routing, sending |
-| `harness/tools/` | The 13 freight tools, outside tools through MCP, and the single gate they all pass through |
+| `harness/tools/` | The 13 freight tools, 3 trip tools, outside tools through MCP, and the single gate they all pass through |
 | `harness/mcp_servers/` | Our own MCP server: which trucks can carry a weight |
 | `harness/policy/` | Who may do what, limits, approvals |
 | `harness/sensors/` | Real-number check, leak check, Indian language number reading |
 | `harness/domain/` | Stages, margin, weight limits, rate-request template. No AI |
-| `harness/memory/` | SQLite store, transporter directory, route and transporter history |
+| `harness/memory/` | SQLite store, transporter directory, route and transporter history, the stop switch and daily limit, deleting a person |
 | `harness/model/` | Gateway adapter, model routing, a scripted fake for tests, and the practice agent |
 | `harness/channels/` | Where messages go: simulated WhatsApp, or the real one for test numbers |
 | `harness/api/` | Dashboard API, sign-in, and the worker that runs the agent for each broker |
+| `harness/backup.py`, `invite.py` | Commands for whoever runs the service: copy and restore data, let a business sign up |
 | `harness/serve.py` | Receives WhatsApp's requests and runs the agent, with approvals in the terminal |
 | `harness/prompts/` | The agent's instructions |
 | `harness/baseline/` | The old rules-only version, kept to compare against. The agent does not use it |
@@ -79,15 +80,16 @@ stateDiagram-v2
     QUOTES_RECEIVED --> PENDING_BROKER_APPROVAL: booking card created
     PENDING_BROKER_APPROVAL --> RFQ_DISPATCHED: rejected or expired
     PENDING_BROKER_APPROVAL --> BOOKED: broker approves
-    BOOKED --> DRIVER_ASSIGNED: papers valid (planned)
-    DRIVER_ASSIGNED --> LOADING_COMPLETED: planned
-    LOADING_COMPLETED --> IN_TRANSIT: planned
-    IN_TRANSIT --> DELIVERED: planned
+    BOOKED --> DRIVER_ASSIGNED: papers valid, broker approves
+    DRIVER_ASSIGNED --> BOOKED: broker changes vehicle, driver or papers
+    DRIVER_ASSIGNED --> LOADING_COMPLETED: transporter reports
+    LOADING_COMPLETED --> IN_TRANSIT: transporter reports
+    IN_TRANSIT --> DELIVERED: transporter reports
     DELIVERED --> POD_VERIFIED: planned
     POD_VERIFIED --> CLOSED: planned
 ```
 
-The allowed moves are in code for every stage. The agent only works up to `BOOKED`. Any stage before `IN_TRANSIT` can be cancelled.
+The allowed moves are in code for every stage. The agent works up to `DELIVERED`. Any stage before `IN_TRANSIT` can be cancelled.
 
 ## 5. Surviving a crash
 
@@ -97,6 +99,8 @@ The allowed moves are in code for every stage. The agent only works up to `BOOKE
 | During a tool | Effect and result are one transaction: both or neither |
 | While sending | Marked "sending" first. After a crash it is **not** re-sent; the broker is asked to check |
 | Approval waiting | It is a saved row; a restart changes nothing |
+| Paused | Read from the database in the same step that claims a message, so a restart or a second program cannot get round it |
+| Deleting a person | All of it or nothing, including unlocking and locking the audit log |
 | Double approval | One trip per load and one per approval, enforced by the database |
 
 Choosing "maybe not sent, ask a person" over "maybe sent twice" is deliberate: two booking messages can mean two trucks.
@@ -115,8 +119,8 @@ The adapter speaks the OpenAI-compatible chat format that both OpenRouter and Ex
 
 ## 7. Privacy and tenants
 
-- **Built:** one database file per broker, chosen from the signed-in person, so no query can mix two brokers. Accounts are in a separate file. Decisions carry a name. The audit log rejects edits and deletes.
-- **Planned with hosting (3A):** Postgres with row-level security, encrypted contact details, data deletion on request.
+- **Built:** one database file per broker, chosen from the signed-in person, so no query can mix two brokers. Accounts are in a separate file. Decisions carry a name. The audit log rejects edits and deletes, with one exception: deleting a person at their request (`harness/memory/erase.py`), which only the owner can start.
+- **Planned with hosting (3A):** Postgres with row-level security, encrypted contact details, automatic backups on another machine.
 
 ```mermaid
 flowchart LR
@@ -136,7 +140,13 @@ Only the worker acts, so a page request can never cause a second send.
 - **Two readings can agree and both be wrong**, especially with one reader model. The card tells the broker to listen.
 - **"Real number" means the number is in the message**, not that it was understood correctly. The card shows the original text.
 - **Prices typed in words** ("pachaas hazaar") or short form ("46 final") are not accepted; the agent must ask for digits.
-- **A transporter with two open loads:** a reply is matched only if they swipe-reply to our message. Otherwise it goes to the broker.
+- **A transporter with two loads:** a reply is matched if they swipe-reply to our message or name one trip's vehicle. Otherwise it goes to the broker.
+- **Paper dates are the transporter's word.** No government record is checked, and a photo is not checked for forgery.
+- **Progress is read from known phrases** in English, Hindi and Kannada. An unusual wording is asked about again.
 - **A shipper with an open enquiry:** new messages join that load.
 - **Quotes do not expire with time** yet.
+- **Deleting a person finds names and numbers by pattern.** A nickname, a misspelt name or a description of them in somebody else's message can stay. Everything they wrote themselves goes.
+- **Older backups still hold deleted people** until they are replaced, and backups run only when someone runs the command.
+- **The daily limit can be passed by one call**, and calls that never answer are not counted.
+- **Approved messages held by a pause go out as soon as it ends**, also at night: a person decided both.
 - **One worker** per database file, enforced by a lock. This limits the service to one computer.

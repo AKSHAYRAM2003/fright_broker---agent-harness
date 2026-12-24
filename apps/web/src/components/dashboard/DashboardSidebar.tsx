@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Inbox, MessageSquareText, PanelLeft, Settings2, Truck, X } from "lucide-react";
-import { HappyRobotLogo } from "@/components/HappyRobotLogo";
+import { LogoMark } from "@/components/Logo";
 
 export type View = "loads" | "messages" | "transporters" | "settings";
 
@@ -39,7 +39,7 @@ export function DashboardSidebar({
       >
         <div className="flex h-14 items-center justify-between border-b border-[#e7e5e4] px-4">
           <Link href="/" className="flex items-center gap-2.5" aria-label="HappyFreight home">
-            <HappyRobotLogo iconOnly className="h-7 w-7 shrink-0" />
+            <LogoMark className="h-7 w-7 shrink-0" />
             {!small && <span className="text-[15px] font-extrabold tracking-tight text-[#18181b]">HappyFreight</span>}
           </Link>
           <button type="button" onClick={onClose} aria-label="Close menu" className="p-1.5 text-[#57534e] md:hidden">

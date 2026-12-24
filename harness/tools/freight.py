@@ -8,8 +8,9 @@ from ..domain.compliance import VEHICLE_CAPACITY_LIMITS_TONNES
 from ..domain.financial import FinancialGuardrail
 from ..domain.schemas import LoadStatus, Quote, VehicleCategory
 from ..domain.sourcing import RFQAgent, VEHICLE_DISPLAY_NAMES, rate_request_text
-from ..domain.stages import BEFORE_SOURCING, OPEN, SOURCING, move
+from ..domain.stages import BEFORE_SOURCING, IN_PROGRESS, OPEN, SOURCING, move
 from ..memory.directory import as_transporter, serves_lane
+from ..memory.trips import for_model
 from ..policy.limits import IST
 from ..memory.history import route_prices, transporter_record
 from ..sensors.leaks import outbound_problems
@@ -122,6 +123,7 @@ def snapshot(store, load_id: str) -> dict:
         "quotes": [{k: q[k] for k in ("id", "transporter_id", "amount", "charges", "tolls_included", "status")} for q in store.quotes(load_id)],
         "waiting_for_broker": [{"approval_id": a["id"], "tool": a["tool"], "args": a["args"]}
                                for a in store.rows("SELECT * FROM approvals WHERE load_id=? AND status='pending'", load_id)],
+        **for_model(store, load),
     }
 
 
@@ -260,7 +262,10 @@ class FollowUp(Text):
 
 
 def follow_up_transporter(ctx: Context, a: FollowUp):
-    need_stage(ctx, SOURCING, "follow up")
+    need_stage(ctx, SOURCING | IN_PROGRESS, "follow up")
+    trip = ctx.store.trip(ctx.load_id)
+    if trip and trip["transporter_id"] != a.transporter_id:
+        raise ToolError(f"This load is booked with {trip['transporter_id']}. Do not write to the others.")
     if a.transporter_id not in ctx.store.asked_transporters(ctx.load_id):
         raise ToolError("Send this transporter a rate request first.")
     return send_automatic(ctx, a.transporter_id, a.text)
@@ -314,7 +319,7 @@ class Timer(Args):
 
 
 def schedule_follow_up(ctx: Context, a: Timer):
-    need_stage(ctx, OPEN, "set a reminder")
+    need_stage(ctx, OPEN | IN_PROGRESS, "set a reminder")
     if len(ctx.store.rows("SELECT seq FROM wakeups WHERE load_id=? AND kind='timer' AND status='pending'", ctx.load_id)) >= ctx.limits.pending_timers:
         raise ToolError("Too many reminders are already set.")
     due = ctx.store.clock() + timedelta(minutes=a.minutes)
@@ -442,7 +447,7 @@ def propose_booking(ctx: Context, a: Book) -> Proposal:
         "load": {k: load[k] for k in ("origin", "destination", "weight_tonnes", "vehicle", "material", "pickup")},
         "messages": [
             {"to": t["id"], "text": f"Namaste {t['contact_name']} Ji, booking confirmed: {route(load)}, loading {pickup}. Rate {rupees(q['amount'])}{extra}{tolls}. "
-                                    "Please send the vehicle number and driver's name and phone."},
+                                    "Please send the vehicle number, driver's name and phone, and the expiry dates of fitness, insurance, permit, PUC and driving licence."},
             {"to": load["shipper_id"], "text": f"Namaste, your load {route(load)} is booked. Loading: {pickup}. We will share vehicle and driver details soon."}],
         "newest_messages": basis(ctx, t["id"], load["shipper_id"]),
     }, warnings, not m["is_safe"])
@@ -464,7 +469,7 @@ TOOLS = [
     Tool("ask_shipper", "Send the shipper a WhatsApp question, e.g. for missing details.", Text, ask_shipper),
     Tool("find_transporters", "List the broker's verified transporters, best lane match first.", NoArgs, find_transporters),
     Tool("send_rate_request", "Send the standard rate request to transporters. Needs route, weight and vehicle.", Transporters, send_rate_request),
-    Tool("follow_up_transporter", "Send a WhatsApp message to a transporter already asked for a rate.", FollowUp, follow_up_transporter),
+    Tool("follow_up_transporter", "Send a WhatsApp message to a transporter already asked for a rate, or carrying the load.", FollowUp, follow_up_transporter),
     Tool("record_quote", "Save a price a transporter gave. The price must be written in the message.", QuoteArgs, record_quote),
     Tool("compare_quotes", "Rank open quotes by total cost, with margin.", NoArgs, compare_quotes),
     Tool("schedule_follow_up", "Wake yourself later, e.g. to chase transporters who are silent.", Timer, schedule_follow_up),

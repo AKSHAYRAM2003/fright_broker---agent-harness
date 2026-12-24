@@ -88,8 +88,7 @@ A new price may arrive while the broker is reading.
 - Wrong tries are counted per email, so someone could keep an owner locked out by guessing.
 - Forgotten passwords are reset with a command, not by email.
 - Vehicle papers are not checked. The card says so.
-- Next.js 16.4.1 has published security issues rated moderate, fixed in 16.5.3. Update before hosting.
-- The landing page is still copied from happyrobot.ai and must be replaced before launch.
+- The landing page copied from happyrobot.ai was replaced later, and Next.js updated to 16.5.3.
 
 ## Try it
 

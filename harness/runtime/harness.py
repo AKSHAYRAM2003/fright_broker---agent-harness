@@ -7,7 +7,8 @@ from typing import Optional
 
 from ..channels.base import ChannelError, MaybeSent
 from ..domain.schemas import LoadStatus
-from ..domain.stages import OPEN, SOURCING, move
+from ..domain.stages import IN_PROGRESS, OPEN, SOURCING, move
+from ..memory import erase, stops
 from ..memory.store import normalize_phone
 from ..model.base import Media, ModelError
 from ..policy import approvals
@@ -15,6 +16,8 @@ from ..policy.limits import IST, Limits
 from ..sensors.numbers import redact_phones
 from ..tools.freight import TOOLS, snapshot
 from ..tools.registry import ToolRegistry
+from ..tools.trip import TRIP_TOOLS
+from . import trips
 from .context import fit
 from .media import NAMES, read_waiting
 
@@ -26,7 +29,7 @@ class Harness:
         """With `worker=False` it only saves what a person did. The one worker for this database sends messages and runs the agent."""
         self.worker = worker
         self.store, self.model, self.channel, self.clock, self.limits = store, model, channel, clock, limits
-        self.registry = ToolRegistry([*TOOLS, *more_tools], limits)
+        self.registry = ToolRegistry([*TOOLS, *TRIP_TOOLS, *more_tools], limits)
         for problem in tool_problems:
             store.alert(None, "tool", f"An outside tool is switched off. {problem}")
         if worker:
@@ -47,7 +50,7 @@ class Harness:
             if not contact:
                 s.insert("contacts", id=s.next_id("SH_"), kind="shipper", phone=phone, contact_name=name)
                 contact = s.row("SELECT * FROM contacts WHERE phone=?", phone)
-            load_id = self._route(contact, reply_to)
+            load_id = self._route(contact, reply_to, text, media)
             message_id = s.next_id("M")
             s.insert("messages", id=message_id, load_id=load_id, contact_id=contact["id"], direction="in", text=text, external_id=external_id,
                      status="received", created_at=s.now())
@@ -65,7 +68,8 @@ class Harness:
     def _unmatched(self, message_id: str) -> str:
         m, media = self.store.message(message_id), self.store.media(message_id)
         what = f"sent a {NAMES[media['kind']]}" if media else f"wrote “{m['text']}”"
-        return f"{self.store.contact(m['contact_id'])['business_name']} {what} ({message_id}) but it does not clearly belong to one load."
+        who = self.store.contact(m["contact_id"])
+        return f"{who['business_name'] or who['contact_name'] or 'A shipper'} {what} ({message_id}) but it does not clearly belong to one load."
 
     def place_message(self, message_id: str, load_id: str):
         """The broker says which load a message is about."""
@@ -118,12 +122,28 @@ class Harness:
     def cancel_load(self, load_id: str, note: str = ""):
         """The broker drops a load. Nobody is messaged."""
         with self.store.tx():
+            if self.store.load(load_id)["status"] in (LoadStatus.IN_TRANSIT.value, LoadStatus.DELIVERED.value):
+                raise ValueError("The goods are already on the way, so this load cannot be cancelled.")
             move(self.store, load_id, LoadStatus.CANCELLED)
             approvals.close_all(self.store, load_id, "the load was cancelled")
             self.store.stop_waiting(load_id)
+            self.store.db.execute("UPDATE messages SET status='cancelled' WHERE load_id=? AND direction='out' AND status='queued'", (load_id,))
             self.store.update("loads", "id", load_id, held="Cancelled by the broker.")
             self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND status='open'", (load_id,))
             self.store.event(load_id, "load_cancelled", note=note)
+
+    def pause_all(self):
+        """The stop switch. Nothing is sent and no AI runs for this broker until someone resumes; everything else is still saved."""
+        stops.pause(self.store)
+
+    def resume_all(self):
+        stops.resume(self.store, self.limits)
+
+    def delete_person(self, contact_id: str):
+        """The owner removes someone's data at their request. Refused while they have an open load or trip. Done by the worker, moments later."""
+        erase.request(self.store, contact_id)
+        if self.worker:
+            erase.process(self.store)
 
     def pending_approvals(self) -> list[dict]:
         return self.store.rows("SELECT * FROM approvals WHERE status='pending' ORDER BY rowid")
@@ -157,18 +177,24 @@ class Harness:
     def run(self):
         """Do everything that is due now, then return."""
         self._flush()
+        erase.process(self.store)
         read_waiting(self)
+        trips.watch(self)
         while load_id := self._next_load():
             try:
                 self._wake_and_run(load_id)
             except Exception as e:  # a bug must stop this load only, and be visible
                 self.crashed(load_id, e)
             self._flush()
+            erase.process(self.store)
 
     # --- routing --------------------------------------------------------
-    def _route(self, contact: dict, reply_to: Optional[str]) -> Optional[str]:
+    def _route(self, contact: dict, reply_to: Optional[str], text: str = "", media: Optional[Media] = None) -> Optional[str]:
         s = self.store
         if contact["kind"] == "shipper":
+            about_trip, trip_load = trips.of_shipper(s, contact["id"], text, media, reply_to)
+            if about_trip:
+                return trip_load
             for load in s.rows("SELECT * FROM loads WHERE shipper_id=? ORDER BY rowid DESC", contact["id"]):
                 if load["status"] in OPEN:
                     return load["id"]
@@ -178,11 +204,8 @@ class Harness:
             return load_id
         mine = [l["id"] for l in s.rows("SELECT * FROM loads ORDER BY rowid") if
                 (l["status"] in SOURCING and contact["id"] in s.asked_transporters(l["id"]))
-                or (l["status"] == LoadStatus.BOOKED.value and s.trip(l["id"])["transporter_id"] == contact["id"])]
-        answered = s.row("SELECT load_id FROM messages WHERE external_id=? AND contact_id=? AND direction='out'", reply_to, contact["id"])
-        if answered and answered["load_id"] in mine:
-            return answered["load_id"]
-        return mine[0] if len(mine) == 1 else None
+                or (l["status"] in IN_PROGRESS and s.trip(l["id"])["transporter_id"] == contact["id"])]
+        return trips.of_transporter(s, contact["id"], mine, text, reply_to)
 
     # --- the loop -------------------------------------------------------
     @staticmethod
@@ -190,6 +213,8 @@ class Harness:
         return bool(transcript) and (transcript[-1]["role"] != "assistant" or bool(transcript[-1].get("tool_calls")))
 
     def _next_load(self) -> Optional[str]:
+        if stops.ai_stopped(self.store, self.limits):
+            return None
         now = self.store.now()
         for load in self.store.rows("SELECT * FROM loads WHERE held IS NULL AND (retry_at IS NULL OR retry_at<=?) ORDER BY rowid", now):
             due = self.store.row("SELECT 1 FROM wakeups WHERE load_id=? AND status='pending' AND due_at<=?", load["id"], now)
@@ -220,10 +245,14 @@ class Harness:
             load = self.store.load(load_id)
             if load["tokens_used"] >= self.budget(load):
                 return self.hold(load_id, "This load used up its AI budget.")
+            if stops.ai_stopped(self.store, self.limits):
+                return
             messages = [{"role": "system", "content": PROMPT}, *fit(self.store.transcript(load_id), self.limits.context_tokens)]
             try:
                 reply = self.model.complete(messages, self.registry.schemas())
             except ModelError as e:
+                with self.store.tx():
+                    self.store.model_used(load_id, "agent", *e.wasted)
                 return self._model_failed(load, str(e))
             with self.store.tx():
                 self.store.append_transcript(load_id, reply.message)
@@ -262,7 +291,7 @@ class Harness:
                due.astimezone(timezone.utc).isoformat(timespec="seconds"))
 
     def _finish_tool_calls(self, load_id: str) -> bool:
-        """Runs tool calls that have no result yet. False when the model has ended its turn.
+        """Runs tool calls that have no result yet. False when the model has ended its turn, or sending is paused; then they run after resuming.
 
         Each effect is saved in the same transaction as its result, so a crash can neither repeat nor lose one.
         """
@@ -279,6 +308,8 @@ class Harness:
             for c in message["tool_calls"]:
                 if c["id"] in answered:
                     continue
+                if stops.paused(self.store):
+                    return False
                 name, args = c["function"]["name"], c["function"]["arguments"]
                 # An outside tool changes nothing here, so it runs first: a slow one must not lock the database.
                 answer = self.registry.call(self.store, load_id, name, args) if self.registry.is_outside(name) else None
@@ -321,8 +352,12 @@ class Harness:
             return
         s = self.store
         for m in s.rows("SELECT * FROM messages WHERE direction='out' AND status='queued' AND send_after<=? ORDER BY seq", s.now()):
-            # Saved first: a crash from here on is never re-sent. A message cancelled a moment ago is left alone.
-            if not s.db.execute("UPDATE messages SET status='sending' WHERE id=? AND status='queued'", (m["id"],)).rowcount:
+            now = self.clock()
+            if m["kind"] != "approved" and (due := self.limits.send_time(now)) > now:  # held back until night fell
+                s.update("messages", "id", m["id"], send_after=due.astimezone(timezone.utc).isoformat(timespec="seconds"))
+                continue
+            # Saved first: a crash from here on is never re-sent. A message cancelled or paused a moment ago is left alone.
+            if not s.db.execute(f"UPDATE messages SET status='sending' WHERE id=? AND status='queued' AND {stops.NOT_PAUSED}", (m["id"],)).rowcount:
                 continue
             try:
                 self._check_window(m["contact_id"])

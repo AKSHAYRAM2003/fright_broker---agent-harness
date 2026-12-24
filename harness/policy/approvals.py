@@ -4,6 +4,7 @@ The model can only *request* one. Deciding is done by the broker through Harness
 """
 from ..domain.schemas import LoadStatus
 from ..domain.stages import move
+from ..sensors.numbers import redact_phones
 
 
 class ApprovalError(Exception):
@@ -55,7 +56,7 @@ def expire_stale(store, registry, load_id: str) -> list[str]:
     expired = []
     for card in store.rows("SELECT * FROM approvals WHERE load_id=? AND status='pending'", load_id):
         if registry.current_facts(store, load_id, card["tool"], card["args"]) != card["facts"]:
-            _close(store, card, "expired", "the details or messages changed after this card was made")
+            _close(store, card, "expired", "the details or messages changed after this card was made." + registry.why_not(store, load_id, card["tool"], card["args"]))
             expired.append(card["id"])
     settle_stage(store, load_id)
     return expired
@@ -82,7 +83,7 @@ def decide(store, registry, approval_id: str, approve: bool, override: bool, not
             if card["tool"] == "book_transporter":
                 store.update("quotes", "id", card["args"]["quote_id"], status="rejected")
             settle_stage(store, load_id)
-            store.wake(load_id, "broker_decision", {"approval_id": approval_id, "tool": card["tool"], "decision": "rejected", "note": note})
+            store.wake(load_id, "broker_decision", {"approval_id": approval_id, "tool": card["tool"], "decision": "rejected", "note": redact_phones(note)})
             return
         if card["needs_override"] and not override:
             raise ApprovalError("This is below your margin limit. Approve again with override if you really want it. " + " ".join(card["warnings"]))
@@ -92,4 +93,4 @@ def decide(store, registry, approval_id: str, approve: bool, override: bool, not
         # Any other open card was made before this decision, so the broker should see it afresh.
         close_all(store, load_id, f"you approved {approval_id} after this card was made")
         if card["tool"] != "book_transporter":
-            store.wake(load_id, "broker_decision", {"approval_id": approval_id, "tool": card["tool"], "decision": "approved and sent", "note": note})
+            store.wake(load_id, "broker_decision", {"approval_id": approval_id, "tool": card["tool"], "decision": "approved and sent", "note": redact_phones(note)})

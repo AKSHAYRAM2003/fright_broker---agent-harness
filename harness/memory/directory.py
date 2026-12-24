@@ -48,7 +48,7 @@ def edit_transporter(store, id_: str, name: str, lanes: list[str], contact: str,
     """The phone number stays: it decides who a message is from. A paused transporter is not asked for rates."""
     values = _checked(name, lanes, contact)
     with store.tx():
-        if not store.row("SELECT 1 FROM contacts WHERE id=? AND kind='transporter'", id_):
+        if not store.row("SELECT 1 FROM contacts WHERE id=? AND kind='transporter' AND deleted_at IS NULL", id_):
             return False
         store.update("contacts", "id", id_, verified=int(active), **values)
         store.event(None, "transporter_changed", transporter_id=id_, active=active)

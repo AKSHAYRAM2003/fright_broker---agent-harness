@@ -50,18 +50,19 @@ class RoutedModel:
 
     def _first(self, models: list, ask):
         awake = [m for m in models if self.resting.get(m.name, 0) <= self.now()]
-        failed = []
+        failed, wasted = [], []
         for m in awake or models:
             try:
                 answer = ask(m)
             except ModelError as e:
                 self.resting[m.name] = self.now() + REST_SECONDS
                 failed.append(f"{m.name}: {e}")
+                wasted += e.wasted
                 continue
             self.resting.pop(m.name, None)
-            answer.failed = failed
+            answer.failed, answer.wasted = failed, wasted
             return answer
-        raise ModelError(" ".join(failed))
+        raise ModelError(" ".join(failed), wasted=wasted)
 
 
 def router_from_env(env: Mapping[str, str]) -> RoutedModel:

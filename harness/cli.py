@@ -8,9 +8,12 @@ import argparse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .backup import BackupError, refuse_unfinished
 from .channels.simulated import SimulatedWhatsApp
+from .memory import stops
 from .memory.directory import add_transporter, seed_transporters
-from .memory.store import Store
+from .memory.lock import AlreadyRunning, only_one
+from .memory.store import Store, normalize_phone
 from .model.base import Media
 from .model.router import router_from_env
 from .model.scripted import ScriptedModel, call, say
@@ -26,7 +29,9 @@ HELP = """Type as anyone:
   shipper: @note.ogg       TR_01: @slip.jpg <caption>      sends a voice note or photo
   reject AP1 <reason>      tell L1 <instruction for the agent>
   note <lasting rule>      forget N1     notes
-  status                   resume L1     quit"""
+  status                   resume L1     quit
+  pause                    resume-all    stops all sending and the AI, then carries on
+  delete-person SH_1       removes someone's data for good, when they ask for it"""
 FILES = {".ogg": ("voice", "audio/ogg"), ".mp3": ("voice", "audio/mpeg"), ".m4a": ("voice", "audio/mp4"), ".wav": ("voice", "audio/wav"),
          ".jpg": ("image", "image/jpeg"), ".jpeg": ("image", "image/jpeg"), ".png": ("image", "image/png"), ".webp": ("image", "image/webp")}
 
@@ -38,7 +43,7 @@ def show(h: Harness, shown: set):
         shown.add(card["id"])
         f = card["facts"]
         print(f"\n  ┌ NEEDS YOUR APPROVAL · {card['id']} · {card['tool']}")
-        for key in ("transporter", "quoted_in", "quoted", "amount", "charges", "customer_rate", "margin", "margin_pct", "advance"):
+        for key in ("transporter", "quoted_in", "quoted", "amount", "charges", "customer_rate", "margin", "margin_pct", "advance", "vehicle_number", "driver_name", "driver_phone", "papers"):
             if f.get(key) not in (None, 0):
                 print(f"  │ {key.replace('_', ' ')}: {f[key]}")
         for m in f["messages"]:
@@ -113,8 +118,28 @@ def command(h: Harness, line: str, help_text: str, simulate: bool = False):
     verb, _, rest = line.partition(" ")
     try:
         if verb == "status":
+            if stop := stops.paused(h.store):
+                print(f"  PAUSED by {stop['by']} at {stop['at']}. Type resume-all to carry on.")
             for l in h.store.rows("SELECT * FROM loads"):
                 print(f"  {l['id']} {l['status']} {l['origin']} → {l['destination']} tokens {l['tokens_used']:,} cost ${h.usage(l['id'])['cost']:.4f} {l['held'] or ''}")
+        elif verb == "pause":
+            h.pause_all()
+            print("  PAUSED. Nothing is sent and the AI does not run. New messages are still saved. Type resume-all to carry on.")
+        elif verb == "resume-all":
+            h.resume_all()
+            print("  Running again. Messages that were waiting now go out.")
+        elif verb == "delete-person" and rest:
+            who, sure = rest.removesuffix(" yes").strip(), rest.endswith(" yes")
+            contact = h.store.contact(who.upper()) or h.store.row("SELECT * FROM contacts WHERE phone=?", normalize_phone(who))
+            if not contact:
+                print("  No such person.")
+            elif not sure:
+                print(f"  This removes the name, number, messages and recordings of {contact['id']} ({contact['business_name'] or contact['contact_name'] or 'no name'}) for good.\n"
+                      f"  To go ahead, type: delete-person {contact['id']} yes")
+            else:
+                h.delete_person(contact["id"])
+                if h.store.contact(contact["id"])["deleted_at"]:  # otherwise an alert says why not
+                    print(f"  {contact['id']} was deleted. Older backups still have them until those are replaced.")
         elif verb == "note" and rest:
             print(f"  Saved as {h.add_note(rest)}.")
         elif verb == "forget":
@@ -177,8 +202,10 @@ def main():
     if not a.live:
         return demo(a.reject)
     try:
-        live(a.db)
-    except ValueError as e:
+        with only_one(a.db):
+            refuse_unfinished(Path(a.db).parent)
+            live(a.db)
+    except (ValueError, AlreadyRunning, BackupError) as e:
         p.exit(2, f"{e}\n")
 
 

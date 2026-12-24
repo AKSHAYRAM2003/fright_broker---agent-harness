@@ -5,6 +5,8 @@ It understands simple English enquiries and prices only. It works through the sa
 import json
 import re
 
+from ..domain.papers import PAPERS
+from ..sensors.documents import dates, paper_dates, plates, reports
 from ..sensors.numbers import money_amounts
 from .base import Reply
 from .scripted import call
@@ -77,10 +79,80 @@ def _from_transporter(e, state):
         yield call("escalate_to_broker", reason=f"A transporter's reply needs you: {saved['error']}")
 
 
+SHORT = {"vehicle_number": "vehicle number", "driver_name": "driver's name", "driver_phone": "driver's phone", "fitness": "fitness expiry date", "insurance": "insurance expiry date",
+         "permit": "permit expiry date", "puc": "PUC expiry date", "licence": "driving licence expiry date"}
+TRIP_QUESTIONS = {"DRIVER_ASSIGNED": "Namaste ji, is the truck loaded?", "LOADING_COMPLETED": "Namaste ji, has the truck left?", "IN_TRANSIT": "Namaste ji, any update on the trip? Is it delivered?"}
+
+
+def trip_details(text: str) -> dict:
+    """Reads "KA01AB1234, driver Raju 98860 55555, insurance 15 Mar 2027 ..."."""
+    found = {}
+    if len(seen := plates(text)) == 1:
+        found["vehicle_number"] = seen.pop()
+    if m := re.search(r"\bdriver(?:'s)?(?:\s+name)?(?:\s+is)?[\s:]+(?!phone|name|number|mobile|licen)([A-Za-z]{2,}(?:\s+(?!phone|mobile|number|is|and)[A-Za-z]{2,})?)", text, re.I):
+        found["driver_name"] = m[1]
+    if "[phone hidden]" in text:
+        found["driver_phone"] = True
+    return found | {paper: max(days).isoformat() for paper, days in paper_dates(text).items() if days}
+
+
+def _ask_for_details(carrier: str, needed: list, unclear: bool = False):
+    text = f"Namaste ji, please send the {', '.join(SHORT[f] for f in needed)}." + (" Please write the month as a word, like 5 June." if unclear else "")
+    yield call("follow_up_transporter", transporter_id=carrier, text=text)
+
+
+def _go_on(trip: dict):
+    """The next step while no driver is assigned."""
+    if trip["problems"]:
+        yield call("follow_up_transporter", transporter_id=trip["transporter_id"], text="Namaste ji, these papers are not valid for the trip. Please send renewed papers, or another vehicle or driver.")
+        yield call("escalate_to_broker", reason=" ".join(trip["problems"]))
+    elif trip["still_needed"]:
+        yield from _ask_for_details(trip["transporter_id"], trip["still_needed"])
+    else:
+        card = yield call("assign_driver")
+        if not card["ok"]:
+            yield call("escalate_to_broker", reason=f"The vehicle and driver could not be put forward: {card['error']}")
+
+
+def _on_trip(e: dict, state: dict):
+    trip, text = state["trip"], e.get("message_text", "")
+    if e["kind"] == "message" and e["sender_type"] == "shipper":
+        yield call("escalate_to_broker", reason=f"The shipper wrote about this trip ({e['message_id']}). Please answer them.")
+    elif e["kind"] == "message":
+        news = [s for s in ("loaded", "on_the_way", "delivered") if reports(text, s)]
+        for stage in news:
+            saved = yield call("record_trip_stage", message_id=e["message_id"], stage=stage)
+            if not saved["ok"]:
+                yield call("escalate_to_broker", reason=f"The transporter reported “{stage.replace('_', ' ')}” ({e['message_id']}), but: {saved['error']}")
+        found = trip_details(text)
+        if state["status"] != "BOOKED":
+            if not news:
+                yield call("escalate_to_broker", reason=f"The transporter wrote about this trip ({e['message_id']}). I am the practice agent and could not use it.")
+            return
+        if found:
+            saved = yield call("record_trip_details", message_id=e["message_id"], **found)
+            if saved["ok"]:
+                trip = (yield call("get_load"))["load"]["trip"]
+        if dates(text)[1]:
+            yield from _ask_for_details(trip["transporter_id"], [f for f in trip["still_needed"] if f in PAPERS] or ["vehicle_number"], unclear=True)
+        elif found or not news:
+            yield from _go_on(trip)
+    elif e["kind"] == "trip_due" and state["status"] in TRIP_QUESTIONS:
+        yield call("follow_up_transporter", transporter_id=trip["transporter_id"], text=TRIP_QUESTIONS[state["status"]])
+    elif e["kind"] in ("trip_due", "trip_details_changed", "approval_expired") and state["status"] == "BOOKED":
+        yield from _go_on(trip)
+    elif e["kind"] == "broker_decision" and e["decision"] == "rejected":
+        yield call("follow_up_transporter", transporter_id=trip["transporter_id"], text="Namaste ji, please send another vehicle or driver for this load.")
+    elif e["kind"] == "broker_message":
+        yield call("escalate_to_broker", reason="I am the practice agent and cannot follow instructions. A real AI model can.")
+
+
 def _plan(update: dict):
     state = update["state"]
     for e in update["events"]:
-        if e["kind"] == "message":
+        if state.get("trip"):
+            yield from _on_trip(e, state)
+        elif e["kind"] == "message":
             yield from (_from_shipper if e["sender_type"] == "shipper" else _from_transporter)(e, state)
         elif e["kind"] == "timer":
             for t in state["transporters_asked"]:

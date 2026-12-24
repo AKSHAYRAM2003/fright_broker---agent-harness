@@ -54,6 +54,10 @@ Changed on purpose:
 
 **Worth borrowing later:** its shared inbox and contact screens as design references for phase 2B, and template management for phase 3B.
 
+## Stop, delete, back up
+
+Type `pause` to stop all sending and the AI, and `resume-all` to carry on. `delete-person <number>` removes one person's data, after asking. `uv run python -m harness.backup create --data data` copies everything.
+
 ## Not done
 
 - **Message templates.** Needed to contact someone who has not written in 24 hours, which is normal for rate requests. Templates need Meta's approval.

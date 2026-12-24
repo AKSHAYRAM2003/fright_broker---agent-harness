@@ -40,13 +40,21 @@ npm --prefix apps/web ci
 npm --prefix apps/web run dev -- -p 3005
 ```
 
-Open http://localhost:3005/signup, create an account, add a transporter, then use **Send a test message** to play the shipper and the transporter. The practice agent follows fixed rules and is not AI. With a key in `.env`, leave out `--practice` to use the real model; that uses paid tokens. WhatsApp is simulated in both, and both run on this computer only.
+Open http://localhost:3005/signup, create an account, add a transporter, then use **Send a test message** to play the shipper and the transporter. The practice agent follows fixed rules and is not AI. With a key in `.env`, leave out `--practice` to use the real model; that uses paid tokens, and a new business then needs an invite code from `uv run python -m harness.invite`. WhatsApp is simulated in both, and both run on this computer only.
 
 Forgotten password (add `--data data/practice` for a practice account):
 
 ```bash
 uv run python -m harness.api.accounts reset you@example.com
 ```
+
+### Look after the data
+
+```bash
+uv run python -m harness.backup create    # also: list, check, restore <name>
+```
+
+Copies are made only when you run this, on the same disk. Add `--data data/practice` for practice data. See [Specs](docs/SPECS.md), sections 15 and 16, also for deleting one person's data.
 
 ## Check it
 

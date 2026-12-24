@@ -5,6 +5,7 @@ import { ArrowLeft, Search } from "lucide-react";
 import { type Alert, api, type Desk, type LoadDetail, type LoadSummary, route, rupees, stage, useAction, usePoll, when } from "@/lib/api";
 import { ApprovalCard } from "./ApprovalCard";
 import { MessageItem } from "./MessageItem";
+import { TripCard } from "./TripCard";
 import { Badge, Button, Card, Empty, inputStyle, Problem } from "./ui";
 
 export function AlertRow({ alert, onChange, children }: { alert: Alert; onChange: () => unknown; children?: React.ReactNode }) {
@@ -72,9 +73,9 @@ export function LoadsView({
   const [find, setFind] = useState("");
   const [all, setAll] = useState(false);
   const word = find.trim().toLowerCase();
-  const urgent = (l: LoadSummary) => (l.waiting ? 0 : l.held && l.open ? 1 : l.open ? 2 : 3);
+  const urgent = (l: LoadSummary) => (l.waiting ? 0 : l.held && (l.open || l.in_trip) ? 1 : l.open || l.in_trip ? 2 : 3);
   const loads = desk.loads
-    .filter((l) => (all || word || l.open || l.status === "BOOKED") && [l.id, l.shipper, l.origin, l.destination, l.best?.name].join(" ").toLowerCase().includes(word))
+    .filter((l) => (all || word || l.status !== "CANCELLED") && [l.id, l.shipper, l.origin, l.destination, l.best?.name].join(" ").toLowerCase().includes(word))
     .sort((a, b) => urgent(a) - urgent(b));
   // Stays on the same load when a more urgent one arrives, so the page never swaps under the broker's cursor.
   const [first, setFirst] = useState<string | null>(null);
@@ -173,7 +174,7 @@ function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unkno
             {load.id} · opened {when(load.created_at)}
           </p>
         </div>
-        {load.open && (
+        {(load.open || (load.held && load.in_trip)) && (
           <div className="flex gap-2">
             {load.held && (
               <Button kind="main" disabled={action.busy} onClick={() => void action.run(() => api(`/loads/${id}/resume`, {}))}>
@@ -188,14 +189,14 @@ function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unkno
                 <Button onClick={() => setCancelling(false)}>Keep it</Button>
               </>
             ) : (
-              <Button onClick={() => setCancelling(true)}>Cancel load</Button>
+              load.open && <Button onClick={() => setCancelling(true)}>Cancel load</Button>
             )}
           </div>
         )}
       </div>
       {cancelling && <p className="text-[13px] text-[#57534e]">The agent stops and nobody is messaged. This cannot be undone.</p>}
       <Problem>{error || action.error}</Problem>
-      {load.held && load.open && <Problem>Paused: {load.held}</Problem>}
+      {load.held && (load.open || load.in_trip) && <Problem>Paused: {load.held}</Problem>}
 
       {load.approvals.filter((a) => a.status === "pending").map((a) => <ApprovalCard key={a.id} card={a} onChange={changed} />)}
 
@@ -206,6 +207,8 @@ function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unkno
           ))}
         </ul>
       )}
+
+      {load.progress && <TripCard load={load} trip={load.progress} onChange={changed} />}
 
       {load.trip && (
         <Card title={`Booked: ${load.trip.name}`} aside={<Badge tone="green">{load.trip.id}</Badge>}>
@@ -253,7 +256,7 @@ function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unkno
         </ul>
       </Card>
 
-      {load.open && !load.held && (
+      {(load.open || load.in_trip) && !load.held && (
         <Card title="Tell the agent something">
           <form
             className="flex gap-2"
@@ -277,7 +280,7 @@ function LoadPanel({ id, onChange, onBack }: { id: string; onChange: () => unkno
             {decided.map((a) => (
               <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[13px]">
                 <span>
-                  <strong>{a.id}</strong> {a.facts.transporter ?? "Shipper"}, {rupees(a.facts.amount)}
+                  <strong>{a.id}</strong> {a.facts.transporter ?? "Shipper"}, {a.tool === "assign_driver" ? `${a.facts.vehicle_number}, ${a.facts.driver_name}` : rupees(a.facts.amount)}
                   {a.note && <span className="text-[#57534e]"> · {a.note}</span>}
                 </span>
                 <span className="flex items-center gap-2">

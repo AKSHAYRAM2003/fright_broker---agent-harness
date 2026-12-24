@@ -13,6 +13,8 @@ from typing import Callable, Optional
 
 from ..domain.stages import SOURCING
 from ..sensors.evidence import Evidence, from_readings, typed
+from . import erase, stops
+from .trips import TRIP_SCHEMA
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, n INTEGER NOT NULL);
@@ -46,7 +48,7 @@ CREATE TABLE IF NOT EXISTS model_calls(seq INTEGER PRIMARY KEY, load_id TEXT NOT
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 """
-ADDED = {"approvals": {"decided_by": "TEXT"}, "media": {"remote_id": "TEXT"}}  # columns that files made by an older version may lack
+ADDED = {"approvals": {"decided_by": "TEXT"}, "media": {"remote_id": "TEXT"}, "contacts": {"deleted_at": "TEXT"}}  # columns that files made by an older version may lack
 JSON_COLUMNS = {"lanes", "args", "facts", "warnings", "terms", "data", "readings"}
 
 
@@ -58,13 +60,15 @@ def normalize_phone(phone: str) -> str:
 class Store:
     def __init__(self, path, clock: Callable[[], datetime], actor: Optional[dict] = None):
         """`actor` is the signed-in person making changes; their name goes on every audit entry."""
+        self.path = Path(path)
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), isolation_level=None, timeout=10)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys = ON")
+        self.db.execute("PRAGMA secure_delete = ON")  # what is deleted or replaced is overwritten in the file, not just forgotten
         self.db.execute("PRAGMA journal_mode = WAL")  # people can read while the agent writes
-        self.db.executescript(SCHEMA)
+        self.db.executescript(SCHEMA + stops.SCHEMA + erase.SCHEMA + TRIP_SCHEMA)
         for table, columns in ADDED.items():
             have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for name, kind in columns.items():
@@ -192,11 +196,12 @@ class Store:
         self.insert("alerts", load_id=load_id, kind=kind, reason=reason, created_at=self.now())
         self.event(load_id, "broker_alerted", alert=kind, reason=reason)
 
-    def model_used(self, load_id: str, purpose: str, usage):
-        """Counts a model answer against the load's budget and records what it cost."""
-        self.insert("model_calls", load_id=load_id, purpose=purpose, model=usage.model, tokens=usage.tokens, cached=usage.cached, cost=usage.cost,
-                    seconds=round(usage.seconds, 2), failed="; ".join(usage.failed) or None, created_at=self.now())
-        self.db.execute("UPDATE loads SET tokens_used=tokens_used+? WHERE id=?", (usage.tokens, load_id))
+    def model_used(self, load_id: str, purpose: str, *answers):
+        """Counts model answers, and unusable ones paid for on the way, against the load's budget and records what they cost."""
+        for usage in [u for a in answers for u in (*a.wasted, a)]:
+            self.insert("model_calls", load_id=load_id, purpose=purpose, model=usage.model, tokens=usage.tokens, cached=usage.cached, cost=usage.cost,
+                        seconds=round(usage.seconds, 2), failed="; ".join(usage.failed) or None, created_at=self.now())
+            self.db.execute("UPDATE loads SET tokens_used=tokens_used+? WHERE id=?", (usage.tokens, load_id))
 
     def queue_message(self, load_id: str, contact_id: str, text: str, kind: str, send_after: str) -> str:
         """kind: chat (free text), request (fixed template) or approved (from an approval card)."""

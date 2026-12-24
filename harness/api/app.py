@@ -2,19 +2,24 @@
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Literal
 
 from fastapi import APIRouter, Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from ..backup import refuse_unfinished
 from ..channels.simulated import SimulatedWhatsApp
 from ..memory.directory import add_transporter, edit_transporter
+from ..memory.lock import only_one
 from ..memory.store import Store
 from ..policy.approvals import ApprovalError
 from ..policy.limits import Limits
+from ..runtime import trips
 from ..runtime.harness import Harness
 from . import views
 from .accounts import Accounts, TooManyTries
+from .safety import add_routes
 from .worker import Workers
 
 COOKIE = "hf_session"
@@ -27,6 +32,7 @@ class SignUp(BaseModel):
     name: str = Short
     email: str = Short
     password: str = Field(max_length=200)
+    invite: str = Field("", max_length=120)
 
 
 class Login(BaseModel):
@@ -59,6 +65,24 @@ class Place(BaseModel):
     load_id: str = Short
 
 
+class TripEdit(BaseModel):
+    """Dates are YYYY-MM-DD. Fields left out stay as they are."""
+    model_config = {"extra": "forbid"}
+    vehicle_number: str = Field("", max_length=20)
+    driver_name: str = Field("", max_length=40)
+    driver_phone: str = Field("", max_length=20)
+    fitness: str = Field("", max_length=10)
+    insurance: str = Field("", max_length=10)
+    permit: str = Field("", max_length=10)
+    puc: str = Field("", max_length=10)
+    licence: str = Field("", max_length=10)
+    expected_delivery: str = Field("", max_length=10)
+
+
+class TripStage(BaseModel):
+    stage: Literal["loaded", "on_the_way", "delivered"]
+
+
 class TransporterEdit(BaseModel):
     name: str = Short
     contact: str = Field("", max_length=120)
@@ -80,17 +104,19 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
                tools=(), tool_problems=()) -> FastAPI:
     """WhatsApp is simulated here: messages are saved and shown, never sent to a real phone."""
     data, channel = Path(data), channel or SimulatedWhatsApp()
-    accounts = Accounts(data / "accounts.db", clock)
+    accounts = Accounts(data / "accounts.db", clock, open_sign_up=practice)
     workers = Workers(data / "brokers", lambda store: Harness(store, model_factory(), channel, clock, limits, tools, tool_problems), clock)
 
     @asynccontextmanager
     async def lifespan(app):
-        try:
-            for broker_id in accounts.brokers():
-                workers.start(broker_id)
-            yield
-        finally:
-            workers.stop()
+        with only_one(data / "service"):  # so a restore cannot run now, even before there is any broker
+            refuse_unfinished(data)
+            try:
+                for broker_id in accounts.brokers():
+                    workers.start(broker_id)
+                yield
+            finally:
+                workers.stop()
 
     app = FastAPI(title="HappyFreight", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.workers = workers
@@ -151,11 +177,11 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
     # --- signing in -----------------------------------------------------
     @api.get("/health")
     def health():
-        return {"ok": all(not w.problem for w in workers.all())}
+        return {"ok": all(not w.problem for w in workers.all()), "invite_needed": not practice}
 
     @api.post("/signup")
     def sign_up(b: SignUp, request: Request, response: Response):
-        user = accounts.sign_up(b.business, b.name, b.email, b.password)
+        user = accounts.sign_up(b.business, b.name, b.email, b.password, b.invite)
         workers.start(user["broker_id"])
         signed_in(request, response, user["id"], False)
         return {"ok": True}
@@ -230,6 +256,18 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
             h.cancel_load(load_id, b.note)
         return {"ok": True}
 
+    @api.post("/loads/{load_id}/trip")
+    def change_trip(load_id: str, b: TripEdit, user=Depends(person)):
+        with desk(user, load_id, changes=True) as h:
+            trips.save_details(h, load_id, b.model_dump())
+        return {"ok": True}
+
+    @api.post("/loads/{load_id}/stage")
+    def change_stage(load_id: str, b: TripStage, user=Depends(person)):
+        with desk(user, load_id, changes=True) as h:
+            trips.set_stage(h, load_id, b.stage)
+        return {"ok": True}
+
     @api.post("/alerts/{seq}/close")
     def close_alert(seq: int, user=Depends(person)):
         with desk(user) as h:
@@ -262,7 +300,7 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
     @api.get("/transporters")
     def transporters(user=Depends(person)):
         with desk(user) as h:
-            return h.store.rows("SELECT id, business_name, contact_name, phone, lanes, verified AS active FROM contacts WHERE kind='transporter' ORDER BY rowid")
+            return h.store.rows("SELECT id, business_name, contact_name, phone, lanes, verified AS active FROM contacts WHERE kind='transporter' AND deleted_at IS NULL ORDER BY rowid")
 
     @api.post("/transporters")
     def new_transporter(b: NewTransporter, user=Depends(person)):
@@ -300,6 +338,7 @@ def create_app(data: Path, model_factory, clock=lambda: datetime.now(timezone.ut
                 raise ValueError("Give a full phone number.")
             return {"load_id": h.receive(b.phone, b.text, name=b.name.strip() or None)}
 
+    add_routes(api, desk, person, owner, limits)
     app.state.addresses = {(m, r.path) for r in api.routes for m in r.methods - {"HEAD"}}
     app.include_router(api)
     return app

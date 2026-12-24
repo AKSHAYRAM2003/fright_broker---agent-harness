@@ -5,15 +5,12 @@ import threading
 from pathlib import Path
 from typing import Callable
 
+from ..memory.lock import AlreadyRunning
 from ..memory.store import Store
 from ..runtime.harness import Harness
 
 log = logging.getLogger("harness.worker")
 EVERY = 2  # seconds between looks for reminders and retries
-
-
-class AlreadyRunning(Exception):
-    pass
 
 
 class Worker:

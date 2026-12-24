@@ -5,6 +5,8 @@ import { api, type Transporter, useAction, usePoll } from "@/lib/api";
 import { Button, Dialog, Field, inputStyle, Problem } from "./ui";
 
 const SAMPLE = "Need 32ft MXL from Peenya to Bhiwandi tomorrow 2 PM, 14 MT pharma. Rate 52k.";
+const nextYear = new Date().getFullYear() + 1;
+const TRUCK = `KA01AB1234, driver Raju 98860 55555. Fitness 10 Mar ${nextYear}, insurance 15 Apr ${nextYear}, permit 20 May ${nextYear}, PUC 25 Jun ${nextYear}, driving licence 30 Jul ${nextYear}`;
 
 export function SimulatorDialog({ onSent, onClose }: { onSent: (loadId: string | null) => void; onClose: () => void }) {
   const { data } = usePoll<Transporter[]>("/transporters", 10000);
@@ -46,9 +48,16 @@ export function SimulatorDialog({ onSent, onClose }: { onSent: (loadId: string |
         <Field label="Message">
           <textarea required rows={4} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} className={inputStyle} />
         </Field>
-        <Button kind="quiet" className="-mt-2" onClick={() => setText(who ? "46k final, tolls included" : SAMPLE)}>
-          Use an example
-        </Button>
+        <div className="-mt-2 flex flex-wrap">
+          <Button kind="quiet" onClick={() => setText(who ? "46k final, tolls included" : SAMPLE)}>
+            Use an example
+          </Button>
+          {who && (
+            <Button kind="quiet" onClick={() => setText(TRUCK)}>
+              Example after booking
+            </Button>
+          )}
+        </div>
         <Problem>{error}</Problem>
         <Button type="submit" kind="main" disabled={busy || !text.trim()} className="w-full">
           Send

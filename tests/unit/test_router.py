@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from harness.model.base import Media, ModelError, Reading, Reply
+from harness.model.base import Media, ModelError, Reading, Reply, Usage
 from harness.model.gateway import clean
 from harness.model.router import RoutedModel
 
@@ -93,3 +93,14 @@ def test_an_empty_answer_is_not_sent_back():
     assert clean([asked, silent, acted], "a", only_standard_fields=True) == [asked, {"role": "assistant", "content": None, "tool_calls": [{"id": "1"}]}]
     assert clean([asked, silent], "b") == [asked]
     assert clean([asked, silent], "a") == [asked, {"role": "assistant", "content": None, "reasoning_content": "done"}]
+
+
+def test_what_a_failed_model_cost_is_passed_on():
+    class CutOff(Fake):
+        def complete(self, messages, tools):
+            raise ModelError("cut off", wasted=[Usage(8000, model=self.name, cost=0.1)])
+    r = RoutedModel([CutOff("a"), Fake("b")]).complete([USER], [])
+    assert r.tokens == 10 and [u.tokens for u in r.wasted] == [8000]
+    with pytest.raises(ModelError) as e:
+        RoutedModel([CutOff("a"), CutOff("b")]).complete([USER], [])
+    assert [u.model for u in e.value.wasted] == ["a", "b"]
