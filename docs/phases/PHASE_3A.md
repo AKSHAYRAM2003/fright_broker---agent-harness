@@ -66,7 +66,7 @@ Reference for what was built, how the hard problems were solved, and what is sti
 - **Deletion finds other people's mentions by name and number.** Nicknames and misspellings can stay.
 - **A booked person can be deleted only after delivery or cancelling.**
 - **The dollar limit is only as right as the price the provider reports.** It has not been compared with a real bill.
-- Still to do in 3A: hosting, Postgres, encryption, password reset by email, and the Next.js update.
+- Still to do in 3A: hosting, Postgres, encryption, and password reset by email.
 
 ## Try it
 
