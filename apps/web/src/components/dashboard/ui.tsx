@@ -12,28 +12,28 @@ const TONES: Record<Tone, string> = {
 };
 
 export const Badge = ({ tone, children }: { tone: Tone; children: ReactNode }) => (
-  <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${TONES[tone]}`}>{children}</span>
+  <span className={`inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${TONES[tone]}`}>{children}</span>
 );
 
 const KINDS = {
   main: "bg-[#be3420] text-white border-[#be3420] hover:bg-[#a02b1a]",
   plain: "bg-white text-[#18181b] border-[#d6d3cd] hover:bg-[#f7f6f2]",
-  quiet: "bg-transparent text-[#57534e] border-transparent hover:bg-[#f5f4f0] hover:text-[#18181b]",
+  quiet: "shadow-none bg-transparent text-[#57534e] border-transparent hover:bg-[#f5f4f0] hover:text-[#18181b]",
 };
 
 export const Button = ({ kind = "plain", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: keyof typeof KINDS }) => (
   <button
     type="button"
     {...rest}
-    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#be3420] disabled:cursor-not-allowed disabled:opacity-50 ${KINDS[kind]} ${className}`}
+    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-bold shadow-2xs transition-all active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#be3420] disabled:cursor-not-allowed disabled:opacity-50 ${KINDS[kind]} ${className}`}
   />
 );
 
 export const Card = ({ title, aside, children, className = "" }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string }) => (
-  <section className={`rounded-xl border border-[#e7e5e4] bg-white p-4 ${className}`}>
+  <section className={`@container rounded-2xl border border-[#dfdbd5] bg-white p-3.5 shadow-2xs sm:p-4! ${className}`}>
     {(title || aside) && (
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[13px] font-bold text-[#18181b]">{title}</h3>
+        <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#57534e]">{title}</h3>
         {aside}
       </div>
     )}
@@ -42,7 +42,7 @@ export const Card = ({ title, aside, children, className = "" }: { title?: React
 );
 
 export const inputStyle =
-  "w-full rounded-lg border border-[#d6d3cd] bg-white px-3 py-2 text-[13px] text-[#18181b] placeholder:text-[#78716c] focus:border-[#be3420] focus:outline-none focus:ring-1 focus:ring-[#be3420]";
+  "w-full rounded-xl border border-[#dfdbd5] bg-white px-3 py-2 text-[13px] text-[#18181b] placeholder:text-[#78716c] focus:border-[#be3420] focus:outline-none focus:ring-1 focus:ring-[#be3420]";
 
 export const Field = ({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) => (
   <label className="block">
@@ -54,13 +54,13 @@ export const Field = ({ label, hint, children }: { label: string; hint?: string;
 
 export const Problem = ({ children }: { children?: ReactNode }) =>
   children ? (
-    <p role="alert" className="rounded-lg border border-[#fecaca] bg-[#fef2f0] px-3 py-2 text-[13px] text-[#991b1b]">
+    <p role="alert" className="rounded-xl border border-[#fecaca] bg-[#fef2f0] px-3 py-2 text-[13px] text-[#991b1b]">
       {children}
     </p>
   ) : null;
 
 export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => (
-  <div className="rounded-xl border border-dashed border-[#d6d3cd] px-5 py-10 text-center">
+  <div className="rounded-2xl bg-white border border-dashed border-[#d6d3cd] px-5 py-10 text-center">
     <p className="text-sm font-bold text-[#18181b]">{title}</p>
     {children && <div className="mx-auto mt-1 max-w-[52ch] text-[13px] leading-relaxed text-[#57534e]">{children}</div>}
   </div>

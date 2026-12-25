@@ -21,10 +21,12 @@ def _name(store, contact_id: str) -> str:
 def summary(store, load: dict) -> dict:
     open_quotes = store.quotes(load["id"], "open")
     best = min(open_quotes, key=lambda q: q["amount"] + q["charges"], default=None)
+    trip = store.trip(load["id"])
     return {**{k: load[k] for k in ("id", "status", "origin", "destination", "weight_tonnes", "vehicle", "material", "pickup", "customer_rate", "rate_basis", "held", "created_at")},
             "vehicle_name": load["vehicle"] and VEHICLE_DISPLAY_NAMES[VehicleCategory(load["vehicle"])],
-            "shipper": _name(store, load["shipper_id"]), "open": load["status"] in OPEN, "in_trip": load["status"] in IN_PROGRESS, "to_close": load["status"] in AFTER, "receipt_waiting": bool(proofs.in_review(store, load["id"]) or proofs.open_damage(store, load["id"])) and load["status"] in AFTER, "missing": missing(load), "asked": len(store.asked_transporters(load["id"])),
+            "shipper_id": load["shipper_id"], "shipper": _name(store, load["shipper_id"]), "open": load["status"] in OPEN, "in_trip": load["status"] in IN_PROGRESS, "to_close": load["status"] in AFTER, "receipt_waiting": bool(proofs.in_review(store, load["id"]) or proofs.open_damage(store, load["id"])) and load["status"] in AFTER, "missing": missing(load), "asked": len(store.asked_transporters(load["id"])),
             "quotes_open": len(open_quotes), "best": best and {"name": _name(store, best["transporter_id"]), "amount": best["amount"] + best["charges"]},
+            "booked": trip and {"name": _name(store, trip["transporter_id"]), "amount": trip["amount"], "margin": trip["terms"]["margin"]},
             "waiting": bool(store.row("SELECT 1 FROM approvals WHERE load_id=? AND status='pending'", load["id"]))}
 
 

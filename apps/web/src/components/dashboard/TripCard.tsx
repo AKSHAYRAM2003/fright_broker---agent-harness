@@ -15,9 +15,9 @@ function Line({ stages, now }: { stages: Progress["stages"]; now: string }) {
   const found = stages.findIndex((s) => s.name === now);
   const at = found < 0 ? stages.length - 1 : found; // the receipt and the money come after the last stage of the trip
   return (
-    <ol className="grid gap-2 sm:grid-cols-5">
+    <ol className="grid gap-2 @md:grid-cols-5!">
       {stages.map((s, i) => (
-        <li key={s.name} aria-current={i === at ? "step" : undefined} className={`flex gap-2 border-[#e7e5e4] max-sm:items-center sm:flex-col sm:border-t-2 sm:pt-2 ${i <= at ? "sm:border-[#065f46]" : ""}`}>
+        <li key={s.name} aria-current={i === at ? "step" : undefined} className={`flex gap-2 border-[#e7e5e4] @max-md:items-center! @md:flex-col! @md:border-t-2! @md:pt-2! ${i <= at ? "@md:border-[#065f46]" : ""}`}>
           <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${i <= at ? "border-[#065f46] bg-[#065f46] text-white" : "border-[#d6d3cd] bg-white"}`}>
             {i <= at && <Check className="h-3 w-3" />}
           </span>
@@ -47,7 +47,7 @@ function Edit({ load, trip, onDone, onChange }: { load: LoadDetail; trip: Progre
         void run(() => api(`/loads/${load.id}/trip`, changed)).then((ok) => ok && onDone());
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 @sm:grid-cols-2! @2xl:grid-cols-3!">
         {trip.details
           .filter((d) => !loaded || ["driver_phone", "expected_delivery"].includes(d.field))
           .map((d) => (
@@ -108,7 +108,7 @@ export function TripCard({ load, trip, onChange }: { load: LoadDetail; trip: Pro
         {editing ? (
           <Edit load={load} trip={trip} onChange={onChange} onDone={() => setEditing(false)} />
         ) : (
-          <dl className="grid gap-x-4 gap-y-3 sm:grid-cols-2 xl:grid-cols-3">
+          <dl className="grid gap-x-4 gap-y-3 @sm:grid-cols-2! @2xl:grid-cols-3!">
             {trip.details.map((d) => (
               <div key={d.field}>
                 <dt className="text-[12px] text-[#57534e]">{d.date && d.field !== "expected_delivery" ? `${d.label} valid till` : d.label}</dt>

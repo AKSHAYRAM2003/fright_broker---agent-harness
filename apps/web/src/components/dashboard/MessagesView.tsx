@@ -42,7 +42,7 @@ export function MessagesView({ alerts, onChange, onOpenLoad }: { alerts: Alert[]
           </div>
         </Card>
       )}
-      {data && !data.length && <Empty title="No messages yet">WhatsApp is simulated for now. Use “Send a test message” to write as a shipper or a transporter.</Empty>}
+      {data && !data.length && <Empty title="No messages yet">WhatsApp is simulated for now. Use “Test message” to write as a shipper or a transporter.</Empty>}
       {[...threads].map(([id, messages]) => (
         <Card
           key={id}

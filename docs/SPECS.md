@@ -271,6 +271,8 @@ One model's private reasoning is never sent to another. Experiential Labs refuse
 
 `python -m harness.api`, port 8010, this computer only. The dashboard passes `/api/*` on to it. WhatsApp is simulated here.
 
+Each load in the list carries `booked`: the transporter, amount and margin that were approved, or null. A booked load shows this price, never the best price still on file.
+
 **Who does what.** One worker per broker runs the agent and sends. A request saves what the person did and wakes the worker, which also looks for reminders every 2 seconds. Only one service can run a broker's file.
 
 | Request (under `/api`) | Does |

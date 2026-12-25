@@ -41,7 +41,7 @@ function Photo({ proof }: { proof: Proof }) {
       {read.length > 0 && (
         <details>
           <summary className="cursor-pointer text-[12px] font-semibold text-[#44403c]">{read.length > 1 ? "What the AI read. The two readings differ" : "What the AI read"}</summary>
-          <div className={`mt-2 grid gap-2 ${read.length > 1 ? "sm:grid-cols-2" : ""}`}>
+          <div className={`mt-2 grid gap-2 ${read.length > 1 ? "@sm:grid-cols-2!" : ""}`}>
             {read.map((r) => (
               <p key={r} className="whitespace-pre-wrap break-words rounded-lg border border-[#e7e5e4] bg-[#faf9f7] px-3 py-2">
                 {r}
@@ -152,7 +152,7 @@ function PayForm({ load, line, onChange, onDone }: { load: LoadDetail; line: Mon
         void run(() => api(`/loads/${load.id}/payments`, { line: line.line, amount: Number(amount), paid_on: paidOn, note, paid_before: paidBefore, above_owed: more && above })).then((ok) => ok && onDone());
       }}
     >
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-3 @md:grid-cols-3!">
         <Field label="Amount (₹)">
           <input required type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className={inputStyle} />
         </Field>
@@ -233,7 +233,7 @@ function MoneyRow({ load, line, onChange }: { load: LoadDetail; line: MoneyLine;
             {line.due_at && `: ${line.line === "shipper" ? day(line.due_at.slice(0, 10)) : when(line.due_at)}`}
           </p>
         </div>
-        <div className="sm:text-right">
+        <div className="sm:text-right!">
           <p className="text-[15px] font-semibold tabular-nums text-[#18181b]">{rupees(line.owed)}</p>
           {line.paid > 0 && (
             <p className="text-[12px] tabular-nums text-[#57534e]">

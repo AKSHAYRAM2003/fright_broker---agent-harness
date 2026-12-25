@@ -65,7 +65,7 @@ export function ApprovalCard({ card, onChange }: { card: Approval; onChange: () 
   const decide = (approve: boolean) => run(() => api(`/approvals/${card.id}/decision`, { approve, override: approve && accept, note: approve ? "" : note }));
 
   return (
-    <section aria-label={heading(card)} className="rounded-xl border-2 border-[#be3420] bg-white">
+    <section aria-label={heading(card)} id="decision" className="@container scroll-mt-3 rounded-2xl border-2 border-[#be3420] bg-white shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#e7e5e4] px-4 py-3">
         <div>
           <h3 className="text-base font-bold text-[#18181b]">{heading(card)}</h3>
@@ -77,7 +77,7 @@ export function ApprovalCard({ card, onChange }: { card: Approval; onChange: () 
       </div>
 
       <div className="space-y-4 p-4">
-        <dl className="grid gap-x-4 gap-y-3 max-sm:grid-cols-2 sm:grid-cols-3 xl:grid-cols-5">
+        <dl className="grid gap-x-4 gap-y-3 grid-cols-2 @lg:grid-cols-3! @3xl:grid-cols-5!">
           {card.tool !== "assign_driver" && card.tool !== "remind_shipper" && <div>
             <dt className="text-[12px] text-[#57534e]">Your margin</dt>
             <dd className={`text-lg font-bold ${card.needs_override ? "text-[#991b1b]" : "text-[#065f46]"}`}>

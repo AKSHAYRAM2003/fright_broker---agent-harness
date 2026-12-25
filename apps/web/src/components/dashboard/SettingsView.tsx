@@ -9,7 +9,7 @@ export function SettingsView({ me }: { me: Me }) {
   return (
     <div className="space-y-4">
       <h1 className="text-lg font-bold text-[#18181b]">Team and rules</h1>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 lg:grid-cols-2!">
         <Rules />
         <Team me={me} />
         <SafetyCards me={me} />
