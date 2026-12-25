@@ -10,10 +10,10 @@ A phase is finished only when its **done when** line is true. Size is relative: 
 |---|---|
 | Agent runs a load from enquiry to delivered ([phase 4](phases/PHASE_4.md)), then receipt, payments and closing ([phase 5](phases/PHASE_5.md)) | A free AI model passed 18 of the 19 loads up to booking, once. Trips and receipts are not proven on a real model |
 | Voice notes, photos, memory, model routing, MCP tools ([phase 1](phases/PHASE_1.md)) | Voice notes and languages not measured on real models |
-| Approvals, limits, crash recovery, audit log, stop switch, daily AI limit, backups, data deletion, invites ([phase 3A](phases/PHASE_3A.md)) | Runs on one computer only; backups are started by hand |
+| Approvals, limits, crash recovery, audit log, stop switch, daily AI limit, backups, data deletion, invites ([phase 3A](phases/PHASE_3A.md)) | Runs on one computer only |
 | Live dashboard, API, background worker, sign-in ([phase 2](phases/PHASE_2.md)) | Not used with a real model or real WhatsApp |
 | Simulated WhatsApp; real WhatsApp code for test numbers | Connected to a Meta test number, but no real message has arrived yet; no templates |
-| 971 tests, 33 scenarios, 28 language and price cases, 10 media cases, run on every pull request | Photos of real delivery receipts to measure the reader with |
+| 998 tests (run again with encryption on), 33 scenarios, 28 language and price cases, 10 media cases, run on every pull request | Photos of real delivery receipts to measure the reader with |
 
 ## Order
 
@@ -91,8 +91,8 @@ Listens on this machine only until hosting is ready (3A).
 - Postgres with broker separation enforced by the database
 - ✅ Backups with a tested restore, a daily AI limit, a stop switch
 - ✅ Deleting one person's data, sign-up by invite only, Next.js 16.5.3
-- Encrypted contact details, automatic backups on another disk
-- Hosting, error alerts, password reset by email
+- ✅ Encrypted contact details, automatic backups with a second copy, error alerts on the dashboard
+- Hosting, alerts when the whole app is down, password reset by email
 
 ### 3B. WhatsApp (M)
 

@@ -3,7 +3,7 @@
 A request is saved, and the worker carries it out between two steps of the agent. So no answer or message in progress can bring the
 person back. What stays is not about them: amounts, places, dates, our own ids such as TR_1, and the fact that a deletion happened.
 
-This is the only code that may change the audit log. It does so inside one transaction that takes the lock off and puts it back, so
+This and vault.py, which encrypts old entries once, are the only code that may change the audit log. It does so inside one transaction that takes the lock off and puts it back, so
 nobody else ever sees the log unlocked, and an error undoes everything including the unlocking.
 """
 import json
@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS deletions(seq INTEGER PRIMARY KEY, contact_id TEXT NO
 """
 # Every table is in one of these. A test fails when a new table is in neither.
 CLEANED = {"contacts", "loads", "messages", "media", "approvals", "trips", "wakeups", "transcript", "alerts", "events", "inbox", "notes", "trip_facts", "proofs", "damage_notes", "payments"}
-NOT_PERSONAL = {"counters", "quotes", "model_calls", "pauses", "deletions"}
+NOT_PERSONAL = {"counters", "quotes", "model_calls", "pauses", "deletions", "vault"}
 
 GONE, NAME = "[deleted]", "Deleted person"
 ON_THE_WAY = {s.value for s in (LoadStatus.BOOKED, LoadStatus.DRIVER_ASSIGNED, LoadStatus.LOADING_COMPLETED, LoadStatus.IN_TRANSIT)} | AFTER  # not closed yet: a receipt or money may still be open
@@ -215,7 +215,7 @@ def _erase(store, d: dict):
     for p in store.rows("SELECT * FROM proofs"):
         _change(store, "proofs", "message_id", p, **{k: clean(p[k], p["load_id"]) for k in ("problems", "note")})
     for n in store.rows("SELECT rowid AS seq, load_id, note FROM damage_notes"):
-        store.db.execute("UPDATE damage_notes SET note=? WHERE rowid=?", (clean(n["note"], n["load_id"]), n["seq"]))
+        store.db.execute("UPDATE damage_notes SET note=seal(?) WHERE rowid=?", (clean(n["note"], n["load_id"]), n["seq"]))
     for p in store.rows("SELECT * FROM payments"):
         _change(store, "payments", "id", p, **{k: clean(p[k], p["load_id"]) for k in ("note", "removed_why")})
     store.db.execute("DELETE FROM media WHERE message_id IN (SELECT id FROM messages WHERE contact_id=?)", (me["id"],))

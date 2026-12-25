@@ -137,7 +137,7 @@ def erase_driver(store, d: dict) -> None:
     for p in store.rows("SELECT * FROM proofs"):
         change(store, "proofs", "message_id", p, problems=clean(p["problems"], p["load_id"]), note=scrub(p["note"], on(p)))
     for n in store.rows("SELECT rowid AS seq, load_id, note FROM damage_notes"):
-        store.db.execute("UPDATE damage_notes SET note=? WHERE rowid=?", (scrub(n["note"], on(n)), n["seq"]))
+        store.db.execute("UPDATE damage_notes SET note=seal(?) WHERE rowid=?", (scrub(n["note"], on(n)), n["seq"]))
     for p in store.rows("SELECT * FROM payments"):
         change(store, "payments", "id", p, note=scrub(p["note"], on(p)), removed_why=scrub(p["removed_why"], on(p)))
     for l in store.rows("SELECT * FROM loads"):

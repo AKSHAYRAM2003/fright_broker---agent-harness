@@ -44,12 +44,12 @@ class Harness:
         `reply_to` is the channel's id of our message they answered, which tells apart two loads with the same transporter."""
         s, phone = self.store, normalize_phone(phone)
         with s.tx():
-            if external_id and (seen := s.row("SELECT * FROM messages WHERE external_id=?", external_id)):
+            if external_id and (seen := s.row("SELECT * FROM messages WHERE external_id=seal(?)", external_id)):
                 return seen["load_id"]
-            contact = s.row("SELECT * FROM contacts WHERE phone=?", phone)
+            contact = s.row("SELECT * FROM contacts WHERE phone=seal(?)", phone)
             if not contact:
                 s.insert("contacts", id=s.next_id("SH_"), kind="shipper", phone=phone, contact_name=name)
-                contact = s.row("SELECT * FROM contacts WHERE phone=?", phone)
+                contact = s.row("SELECT * FROM contacts WHERE phone=seal(?)", phone)
             load_id = self._route(contact, reply_to, text, media)
             message_id = s.next_id("M")
             s.insert("messages", id=message_id, load_id=load_id, contact_id=contact["id"], direction="in", text=text, external_id=external_id,
@@ -83,7 +83,7 @@ class Harness:
             reason, media = self._unmatched(message_id), s.media(message_id)
             s.update("messages", "id", message_id, load_id=load_id)
             s.update("media", "message_id", message_id, load_id=load_id)
-            s.db.execute("UPDATE alerts SET status='resolved' WHERE kind='unmatched_message' AND reason=?", (reason,))
+            s.db.execute("UPDATE alerts SET status='resolved' WHERE kind='unmatched_message' AND reason=seal(?)", (reason,))
             s.event(load_id, "message_placed", message_id=message_id)
             approvals.expire_stale(s, self.registry, load_id)
             if not media or media["status"] != "waiting":

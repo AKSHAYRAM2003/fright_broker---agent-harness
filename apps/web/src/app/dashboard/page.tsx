@@ -68,6 +68,7 @@ export default function DashboardPage() {
         <main className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-5">
           {desk && <StopBanner paused={desk.paused} limit={loose.find((a) => a.kind === "daily_limit")} onChange={refresh} />}
           <Problem>{error || desk?.agent.problem}</Problem>
+          {desk?.system.map((p) => <Problem key={p}>{p}</Problem>)}
           {!desk && !error && <p className="text-[13px] text-[#57534e]">Opening your loads…</p>}
           {desk && view === "loads" && (
             <LoadsView

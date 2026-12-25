@@ -276,6 +276,7 @@ name = "freight-harness"
 version = "0.2.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "jsonschema" },
@@ -292,6 +293,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=51.0.1" },
     { name = "fastapi", specifier = ">=0.168.4" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "jsonschema", specifier = ">=4.26.0" },

@@ -210,7 +210,7 @@ def price_wait(ctx: Context) -> tuple[list[str], Optional[datetime]]:
     if not silent:
         return [], None
     told = ctx.store.row("SELECT MAX(seq) AS seq FROM events WHERE load_id=? AND kind='broker_message'", ctx.load_id)["seq"] or 0
-    requested = ctx.store.row("SELECT MAX(seq) AS seq FROM events WHERE load_id=? AND kind='message_queued' AND json_extract(data,'$.message_kind')='request'", ctx.load_id)["seq"] or 0
+    requested = ctx.store.row("SELECT MAX(seq) AS seq FROM events WHERE load_id=? AND kind='message_queued' AND json_extract(unseal(data),'$.message_kind')='request'", ctx.load_id)["seq"] or 0
     until = max(datetime.fromisoformat(asked[t]["send_after"] or asked[t]["created_at"]) for t in silent) + timedelta(minutes=ctx.limits.price_wait_minutes)
     return (silent, until) if told < requested and ctx.store.clock() < until else ([], None)
 
@@ -273,7 +273,7 @@ def unsaved_price(ctx: Context, transporter_id: str) -> Optional[str]:
     if not m or seen.per_tonne or seen.unclear or len(seen.money) != 1 or any(q["message_id"] == m["id"] for q in ctx.store.quotes(ctx.load_id)):
         return None
     why = f"{m['id']} already gives a clear amount: {min(seen.money):.0f}. If it is their total price, save it with record_quote and do not ask again. If it is not their price, send your message again."
-    return None if ctx.store.row("SELECT 1 FROM events WHERE load_id=? AND kind='tool_called' AND json_extract(data,'$.error')=?", ctx.load_id, why) else why
+    return None if ctx.store.row("SELECT 1 FROM events WHERE load_id=? AND kind='tool_called' AND json_extract(unseal(data),'$.error')=?", ctx.load_id, why) else why
 
 
 def follow_up_transporter(ctx: Context, a: FollowUp):

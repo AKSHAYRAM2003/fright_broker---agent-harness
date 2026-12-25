@@ -24,9 +24,12 @@ class Service:
 
     def restart(self):
         self.stop()
-        self.app = create_app(self.path, lambda: self.model(), self.clock, channel=self.channel, practice=True, limits=Limits(price_wait_minutes=0))
+        self.app = self.app_for(channel=self.channel, practice=True, limits=Limits(price_wait_minutes=0))
         self.runner = TestClient(self.app)
         self.runner.__enter__()
+
+    def app_for(self, **kw):
+        return create_app(self.path, lambda: self.model(), self.clock, **kw)
 
     def stop(self):
         if self.app:
@@ -235,7 +238,7 @@ def test_missing_contact_name_is_never_sent_as_none(make):
 
 
 # --- who may see what ---------------------------------------------------
-PRIVATE = [("GET", "/desk"), ("GET", "/loads/L1"), ("GET", "/messages"), ("GET", "/transporters"), ("GET", "/notes"), ("GET", "/team"), ("GET", "/media/M1"), ("GET", "/me"),
+PRIVATE = [("GET", "/desk"), ("GET", "/loads/L1"), ("GET", "/messages"), ("GET", "/transporters"), ("GET", "/notes"), ("GET", "/team"), ("GET", "/system"), ("GET", "/media/M1"), ("GET", "/me"),
            ("POST", "/approvals/AP1/decision"), ("POST", "/alerts/1/close"), ("POST", "/loads/L1/tell"), ("POST", "/loads/L1/resume"), ("POST", "/loads/L1/cancel"),
            ("POST", "/loads/L1/trip"), ("POST", "/loads/L1/stage"), ("POST", "/messages/M1/place"), ("POST", "/transporters"), ("PATCH", "/transporters/TR_1"), ("POST", "/notes"), ("DELETE", "/notes/N1"), ("POST", "/team"),
            ("DELETE", "/team/U1"), ("POST", "/simulate"), ("GET", "/safety"), ("POST", "/pause"), ("POST", "/resume"), ("GET", "/people"), ("DELETE", "/people/SH_1"),

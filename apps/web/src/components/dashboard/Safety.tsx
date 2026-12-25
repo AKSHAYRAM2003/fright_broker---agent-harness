@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { CirclePause, Play } from "lucide-react";
-import { type Alert, api, type Me, type Pause, type Person, type SafetyState, useAction, usePoll, when } from "@/lib/api";
+import { type Alert, api, type Me, type Pause, type Person, type SafetyState, type SystemState, useAction, usePoll, when } from "@/lib/api";
 import { Badge, Button, Card, Dialog, Field, inputStyle, Problem } from "./ui";
 
 /** Shown above every screen while something stops the agent. */
@@ -52,6 +52,7 @@ export function SafetyCards({ me }: { me: Me }) {
         )}
         <Problem>{error}</Problem>
       </Card>
+      {me.role === "owner" && <SystemCard />}
       <Card title="Delete a person's data">
         <p className="mb-3 text-[13px] text-[#57534e]">When a shipper, transporter or driver asks you to delete what you hold about them.</p>
         {me.role === "owner" ? <DeletePerson /> : <p className="text-[13px] text-[#57534e]">Only the owner can do this.</p>}
@@ -70,6 +71,45 @@ export function SafetyCards({ me }: { me: Me }) {
         </ul>
       </Card>
     </>
+  );
+}
+
+/** Whether the data is safe, in words an owner can act on. */
+function SystemCard() {
+  const { data, error } = usePoll<SystemState>("/system", 30000);
+  const backup = data?.backup;
+  const rows: [string, string, boolean][] = data
+    ? [
+        ["Last backup", !backup ? "Not made in practice mode" : backup.last ? when(backup.last) : "None yet", !backup || !!backup.last],
+        ["Second copy", !backup ? "Not made in practice mode" : !backup.second ? "None. Set BACKUP_TO to another disk" : backup.same_disk ? "Yes, but on the same disk" : "Yes, on another disk", !backup || (backup.second && !backup.same_disk)],
+        ["People's data", data.encrypted ? "Encrypted" : "Not encrypted", data.encrypted],
+      ]
+    : [];
+  return (
+    <Card title="System" aside={data && <Badge tone={data.problems.length ? "red" : "green"}>{data.problems.length ? "Needs attention" : "Working"}</Badge>}>
+      {data?.problems.map((p) => <Problem key={p}>{p}</Problem>)}
+      <dl className="divide-y divide-[#f0eee9] text-[13px]">
+        {rows.map(([name, value, good]) => (
+          <div key={name} className="flex flex-wrap justify-between gap-2 py-2">
+            <dt className="font-semibold text-[#44403c]">{name}</dt>
+            <dd className={good ? "text-[#57534e]" : "font-semibold text-[#92400e]"}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {data && data.errors.length > 0 && (
+        <details className="mt-2 text-[13px]">
+          <summary className="cursor-pointer font-semibold text-[#44403c]">Errors inside the app, last 7 days ({data.errors.length})</summary>
+          <ul className="mt-1 text-[#57534e]">
+            {data.errors.map((e) => (
+              <li key={e.at + e.what} className="break-words py-1">
+                {when(e.at)}: {e.what}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      <Problem>{error}</Problem>
+    </Card>
   );
 }
 

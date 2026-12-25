@@ -6,9 +6,13 @@
 import argparse
 import logging
 from datetime import time
+from pathlib import Path
 
 import uvicorn
 
+from ..autobackup import AutoBackup
+from ..errors import ErrorLog
+from ..memory import vault
 from ..model.practice import PracticeModel
 from ..model.router import router_from_env
 from ..policy.limits import Limits
@@ -26,7 +30,7 @@ def main():
     a = p.parse_args()
     logging.basicConfig(level=logging.WARNING)
     if a.practice:
-        model, tools, problems = PracticeModel, (), ()
+        env, model, tools, problems = {}, PracticeModel, (), ()
         limits = Limits(quiet_from=time.max, quiet_until=time.min, price_wait_minutes=1, agent_step_minutes=1)  # so it can be tried at night too
         print("PRACTICE AGENT: simple fixed rules, not AI. Nothing is sent and nothing costs money.", flush=True)
     else:
@@ -37,7 +41,15 @@ def main():
             p.exit(2, f"{e}\nOr try the app without AI: python -m harness.api --practice\n")
         model, limits, (tools, problems) = lambda: router_from_env(env), Limits(), mcp.from_file()
         print("\n".join([f"REAL AI {first.chat[0].name}. Loads use paid tokens. WhatsApp is simulated.", *first.skipped]), flush=True)
-    app = create_app(a.data or ROOT / "data" / ("practice" if a.practice else "app"), model, limits=limits, practice=a.practice, tools=tools, tool_problems=problems)
+    data = Path(a.data or ROOT / "data" / ("practice" if a.practice else "app"))
+    try:
+        lock = vault.from_env(env)
+    except vault.VaultError as e:
+        p.exit(2, f"{e}\n")
+    backups = None if a.practice else AutoBackup(data, env.get("BACKUP_TO"), encrypted=bool(lock))
+    if not a.practice:
+        print("People's data is encrypted." if lock else "People's data is NOT encrypted. Make a key once: python -m harness.memory.vault new", flush=True)
+    app = create_app(data, model, vault=lock, backups=backups, errors=ErrorLog(data / "errors.log"), limits=limits, practice=a.practice, tools=tools, tool_problems=problems)
     uvicorn.run(app, host="127.0.0.1", port=a.port, log_level="warning")
 
 

@@ -292,6 +292,7 @@ One model's private reasoning is never sent to another. Experiential Labs refuse
 | `GET`, `POST`, `DELETE notes` | Broker's lasting notes |
 | `POST simulate` | Pretend a shipper or transporter wrote |
 | `GET safety`; `POST pause`, `resume` | Stop switch, today's AI use and limit, who paused or deleted |
+| `GET system` | Problems, last backup, encryption, recent errors (section 21). Owner only |
 | `GET people`; `DELETE people/{id}` | Everyone the broker has data about; delete one. Owner only |
 
 | Rule | Value |
@@ -346,7 +347,14 @@ The audit log is otherwise append-only. The deletion takes the lock off, changes
 
 Add `--data data/practice` or `--data data` (the WhatsApp test). The newest 14 are kept (`--keep`), in a `backups` folder only this user can open; `--to` picks another. After a restore everyone signs in again and unused invites no longer work. Businesses that joined after the backup are gone from the app, but are in the copy saved first.
 
-**Nothing runs this by itself yet**, and copies on the same disk do not help if the disk fails.
+**By itself.** `python -m harness.api` (not practice) makes one at the start and then every 24 hours, and looks every 15 minutes. `BACKUP_TO` in `.env` names a folder for a second copy; each copy is read back before it counts. The folder must exist: the app never creates it, so an unplugged disk is reported and not replaced by a folder on this one. `harness.serve` makes no backups by itself.
+
+| Rule | Test |
+|---|---|
+| One a day, also across restarts | `test_one_a_day_also_right_after_a_start` |
+| The second copy can be restored | `test_the_second_copy_can_be_restored` |
+| A missing disk is told | `test_a_missing_disk_is_reported_and_never_created` |
+| Two days without a good one is told | `test_no_good_backup_for_two_days_is_told_even_if_nothing_failed` |
 
 ## 17. After booking
 
@@ -458,3 +466,35 @@ Nothing about money comes up at night. No card is made while everything is pause
 - The dates choose loads by the day the enquiry came, Indian time. What is owed, and receipts waiting, are always as they stand now on every load that is not closed.
 - Cancelled loads are counted but left out of money. Transporter cost includes loading charges.
 - Times are the middle value (median). A percentage, a time, a route or a transporter is shown only from 3 loads; otherwise the page says "Not enough loads yet". Each figure says how many loads it is based on.
+
+## 20. Encrypted data
+
+With `DATA_KEY` in `.env`, everything in a broker's file that can name a person is encrypted: names, numbers, messages, photos, voice notes, driver details, the agent's history, cards, alerts and the activity log. `python -m harness.memory.vault new` makes the key once and never shows it.
+
+| Rule | Value |
+|---|---|
+| Method | AES-SIV with a 512-bit key, each value alone. Equal values look equal, so a number can be looked up and stays unique |
+| Still readable in the file | Ids, dates, places, goods, amounts, load stages, model use, and who asked for a pause or deletion. `accounts.db`: the team's names and emails (passwords are hashes) |
+| Old data | Encrypted at the first start with a key, all or nothing, then the file is rewritten |
+| Wrong or missing key | The file does not open and nothing changes |
+| Lost key | The data is lost |
+| Backups | Encrypted as the files are. Ones made before the key are not: a new one is made at the next start, and old ones are not copied to the second place. Delete the old ones yourself |
+| Writing SQL | `rows`, `insert`, `update` do it by themselves. By hand: `reason=seal(?)`, `unseal(data)`. A test finds queries that forget |
+
+It protects a copied file, backup or disk. It does not protect against somebody who also has `.env`, or who can sign in.
+
+CI runs all tests twice, the second time with every file encrypted (`TEST_ENCRYPTED=1`).
+
+## 21. Problems with the app itself
+
+Shown to the owner above every screen, and under **Team and rules → System**. A dispatcher sees only that the agent has stopped.
+
+| Told | When |
+|---|---|
+| The agent has stopped | Its worker failed or is gone |
+| Backup failed, second copy missing, data damaged | At each look, until it works |
+| Disk almost full | Under 1 GB free |
+
+Errors are kept for 7 days in `errors.log`: when, what kind, where in the code. Never the message, which can hold a person's data. The same error is written once in 10 minutes.
+
+**Not told:** if the whole app or computer is off, nothing here can say so. That needs something outside it, which comes with hosting.

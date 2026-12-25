@@ -6,7 +6,7 @@
   python -m harness.backup restore <name>         go back to a backup; today's data is saved as a backup first
 
 Add --data data/practice for practice data, or --data data for the WhatsApp test. Backups go to a `backups` folder inside it; --to puts
-them somewhere else. On the same disk they do not help when the disk fails, so copy them to another place too.
+them somewhere else. The running app makes one a day by itself, and a second copy where BACKUP_TO in .env says: see autobackup.py.
 """
 import argparse
 import hashlib
@@ -96,6 +96,21 @@ def listed(folder: Path) -> list[Path]:
     return sorted(p.parent for p in folder.glob(f"[!.]*/{MANIFEST}"))
 
 
+def made_at(made: Path) -> datetime:
+    return datetime.fromisoformat(_manifest(made)["made_at"])
+
+
+def encrypted(made: Path) -> bool:
+    """Whether every broker's file in it is."""
+    def one(path: Path) -> bool:
+        try:
+            with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)) as db:
+                return bool(db.execute("SELECT 1 FROM vault").fetchone())
+        except sqlite3.DatabaseError:  # made before there was encryption
+            return False
+    return all(one(made / name) for name in _manifest(made)["files"] if name != "accounts.db")
+
+
 def damaged(made: Path) -> list[str]:
     return [name for name, f in _manifest(made)["files"].items() if f["damaged"]]
 
@@ -121,11 +136,15 @@ def create(data: Path, to: Optional[Path] = None, keep: int = KEEP) -> Path:
                 p.chmod(0o600)
         made = part.rename(folder / name)  # it exists only once it is complete
         if keep:
-            # Counted apart, so damaged copies never push out the last good one.
-            for some in ([b for b in listed(folder) if not damaged(b)], [b for b in listed(folder) if damaged(b)]):
-                for old in some[:-keep]:
-                    shutil.rmtree(old)
+            prune(folder, keep)
         return made
+
+
+def prune(folder: Path, keep: int):
+    """Removes the oldest. Counted apart, so damaged copies never push out the last good one."""
+    for some in ([b for b in listed(folder) if not damaged(b)], [b for b in listed(folder) if damaged(b)]):
+        for old in some[:-keep]:
+            shutil.rmtree(old)
 
 
 def check(made: Path) -> list[str]:

@@ -31,12 +31,14 @@ def desk(h, actor=OWNER):
 def everything(store):
     """Every row of every table, as text."""
     tables = [r["name"] for r in store.rows("SELECT name FROM sqlite_master WHERE type='table'")]
-    return "\n".join(f"{t}: {tuple(r)}" for t in tables for r in store.db.execute(f"SELECT * FROM {t}"))
+    shown = store.vault.unseal if store.vault else lambda v: v
+    return "\n".join(f"{t}: {tuple(map(shown, r))}" for t in tables for r in store.db.execute(f"SELECT * FROM {t}"))
 
 
 def raw_bytes(h):
     folder = h.store.path.parent
-    return b"".join(f.read_bytes() for f in folder.iterdir() if f.is_file())
+    found = b"".join(f.read_bytes() for f in folder.iterdir() if f.is_file())
+    return found + everything(h.store).encode() if h.store.vault else found  # encrypted text has to be looked at decrypted too
 
 
 def busy_life(make, *more):

@@ -89,6 +89,14 @@ export type SafetyState = {
   history: { seq: number; at: string; by: string | null; kind: "sending_paused" | "sending_resumed" | "person_deleted" | "driver_deleted"; contact: string | null }[];
 };
 
+export type SystemState = {
+  problems: string[];
+  /** null in practice mode, where no backups are made. */
+  backup: { last: string | null; second: boolean; same_disk: boolean } | null;
+  encrypted: boolean;
+  errors: { at: string; what: string }[];
+};
+
 export type Person = { id: string; kind: "shipper" | "transporter" | "driver"; name: string; phone: string; deleting: boolean; why_not: string | null };
 
 export type Desk = {
@@ -96,6 +104,8 @@ export type Desk = {
   approvals: Approval[];
   alerts: Alert[];
   agent: { practice: boolean; running: boolean; problem: string | null };
+  /** What is wrong with the app itself. Empty for a dispatcher, who cannot fix it. */
+  system: string[];
   paused: Pause | null;
   totals: { open: number; booked: number; margin: number };
 };

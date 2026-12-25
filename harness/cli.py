@@ -74,7 +74,7 @@ def build(model, db, clock=lambda: datetime.now(timezone.utc), tools=(), problem
     seed_transporters(store)
 
     def on_send(phone, text):
-        c = store.row("SELECT * FROM contacts WHERE phone=?", phone)
+        c = store.row("SELECT * FROM contacts WHERE phone=seal(?)", phone)
         print(f"\n  → {c['business_name'] or 'Shipper'}: {text}")
     return Harness(store, model, SimulatedWhatsApp(on_send), clock, more_tools=tools, tool_problems=problems)
 
@@ -130,7 +130,7 @@ def command(h: Harness, line: str, help_text: str, simulate: bool = False):
             print("  Running again. Messages that were waiting now go out.")
         elif verb == "delete-person" and rest:
             who, sure = rest.removesuffix(" yes").strip(), rest.endswith(" yes")
-            contact = h.store.contact(who.upper()) or h.store.row("SELECT * FROM contacts WHERE phone=?", normalize_phone(who))
+            contact = h.store.contact(who.upper()) or h.store.row("SELECT * FROM contacts WHERE phone=seal(?)", normalize_phone(who))
             if not contact:
                 print("  No such person.")
             elif not sure:

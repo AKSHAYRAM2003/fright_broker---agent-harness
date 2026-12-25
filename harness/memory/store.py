@@ -14,6 +14,7 @@ from typing import Callable, Optional
 from ..domain.stages import SOURCING
 from ..sensors.evidence import Evidence, from_readings, typed
 from . import erase, money, proofs, stops
+from . import vault as vault_module
 from .trips import TRIP_SCHEMA
 
 SCHEMA = """
@@ -58,8 +59,9 @@ def normalize_phone(phone: str) -> str:
 
 
 class Store:
-    def __init__(self, path, clock: Callable[[], datetime], actor: Optional[dict] = None):
-        """`actor` is the signed-in person making changes; their name goes on every audit entry."""
+    def __init__(self, path, clock: Callable[[], datetime], actor: Optional[dict] = None, vault: Optional[vault_module.Vault] = None):
+        """`actor` is the signed-in person making changes; their name goes on every audit entry. With a `vault`, people's data is encrypted in the file:
+        `rows`, `insert` and `update` do it by themselves, and SQL written by hand uses `seal(?)` and `unseal(column)`."""
         self.path = Path(path)
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -68,13 +70,14 @@ class Store:
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.execute("PRAGMA secure_delete = ON")  # what is deleted or replaced is overwritten in the file, not just forgotten
         self.db.execute("PRAGMA journal_mode = WAL")  # people can read while the agent writes
-        self.db.executescript(SCHEMA + stops.SCHEMA + erase.SCHEMA + TRIP_SCHEMA + proofs.SCHEMA + money.SCHEMA)
+        self.db.executescript(SCHEMA + stops.SCHEMA + erase.SCHEMA + TRIP_SCHEMA + proofs.SCHEMA + money.SCHEMA + vault_module.SCHEMA)
         for table, columns in ADDED.items():
             have = {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}
             for name, kind in columns.items():
                 if name not in have:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
-        self.clock, self.actor = clock, actor
+        self.clock, self.actor, self.vault = clock, actor, vault
+        vault_module.prepare(self)
 
     def close(self):
         self.db.close()
@@ -101,6 +104,9 @@ class Store:
         out = []
         for r in self.db.execute(sql, args):
             d = dict(r)
+            if self.vault:
+                for k in vault_module.NAMES & d.keys():
+                    d[k] = self.vault.unseal(d[k])
             for k in JSON_COLUMNS & d.keys():
                 d[k] = json.loads(d[k])
             out.append(d)
@@ -110,13 +116,18 @@ class Store:
         found = self.rows(sql, *args)
         return found[0] if found else None
 
-    def insert(self, table: str, **values):
+    def _saved(self, table: str, values: dict) -> dict:
+        """Values as they are written to the file."""
         values = {k: json.dumps(v, ensure_ascii=False) if k in JSON_COLUMNS else v for k, v in values.items()}
+        return {k: self.vault.seal(v) if k in vault_module.SEALED.get(table, ()) else v for k, v in values.items()} if self.vault else values
+
+    def insert(self, table: str, **values):
+        values = self._saved(table, values)
         marks = ",".join("?" * len(values))
         self.db.execute(f"INSERT INTO {table}({','.join(values)}) VALUES({marks})", tuple(values.values()))
 
     def update(self, table: str, key: str, key_value, **values):
-        values = {k: json.dumps(v, ensure_ascii=False) if k in JSON_COLUMNS else v for k, v in values.items()}
+        values = self._saved(table, values)
         self.db.execute(f"UPDATE {table} SET {','.join(k + '=?' for k in values)} WHERE {key}=?", (*values.values(), key_value))
 
     def next_id(self, prefix: str) -> str:
@@ -191,7 +202,7 @@ class Store:
 
     def alert(self, load_id: Optional[str], kind: str, reason: str):
         """Tell the broker once; repeats of an open alert are not stacked up."""
-        if self.row("SELECT 1 FROM alerts WHERE load_id IS ? AND kind=? AND reason=? AND status='open'", load_id, kind, reason):
+        if self.row("SELECT 1 FROM alerts WHERE load_id IS ? AND kind=? AND reason=seal(?) AND status='open'", load_id, kind, reason):
             return
         self.insert("alerts", load_id=load_id, kind=kind, reason=reason, created_at=self.now())
         self.event(load_id, "broker_alerted", alert=kind, reason=reason)
