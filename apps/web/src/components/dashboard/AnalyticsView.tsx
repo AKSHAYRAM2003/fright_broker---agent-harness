@@ -27,7 +27,7 @@ const Figure = ({ label, value, from }: { label: string; value: string | null; f
 );
 
 const Grid = ({ wide, children }: { wide: string; children: React.ReactNode }) => (
-  <dl className={`grid gap-px overflow-hidden rounded-xl border border-[#e7e5e4] bg-[#e7e5e4] sm:grid-cols-2 ${wide}`}>{children}</dl>
+  <dl className={`grid gap-px overflow-hidden rounded-xl border border-[#e7e5e4] bg-[#e7e5e4] sm:grid-cols-2! ${wide}`}>{children}</dl>
 );
 
 /** One bar per stage. Every value is written beside its bar, so nothing depends on colour or on hovering. */
@@ -36,7 +36,7 @@ const Stages = ({ stages }: { stages: Figures["stages"] }) => {
   return (
     <ul className="space-y-2.5">
       {stages.map((s) => (
-        <li key={s.status} className="grid grid-cols-[130px_1fr_28px] items-center gap-3 text-[13px] sm:grid-cols-[170px_1fr_32px]">
+        <li key={s.status} className="grid grid-cols-[130px_1fr_28px] items-center gap-3 text-[13px] sm:grid-cols-[170px_1fr_32px]!">
           <span className="text-[#44403c]">{NAMES[s.status] ?? s.status}</span>
           <span aria-hidden="true" className="h-3">
             <span className="block h-full rounded-r bg-[#78716c]" style={{ width: `${(s.loads / most) * 100}%` }} />
@@ -97,7 +97,7 @@ export function AnalyticsView() {
             </Button>
           ))}
         </div>
-        <div className="grid grid-cols-2 gap-2 max-sm:w-full">
+        <div className="grid grid-cols-2 gap-2 max-sm:w-full!">
           <Field label="From">
             <input type="date" value={since} max={until || today()} onChange={(e) => setSince(e.target.value)} className={inputStyle} />
           </Field>
@@ -111,7 +111,7 @@ export function AnalyticsView() {
         <>
           <Card title="To settle now">
             <p className="mb-3 text-[12px] text-[#57534e]">All loads that are not closed, whatever dates you choose above.</p>
-            <Grid wide="xl:grid-cols-4">
+            <Grid wide="xl:grid-cols-4!">
               <Figure label="Shippers owe you, due" value={rupees(f.now.shippers.due)} from={`${rupees(f.now.shippers.later)} more not due yet, ${loads(f.now.shippers.loads)}`} />
               <Figure label="You owe transporters, due" value={rupees(f.now.transporters.due)} from={`${rupees(f.now.transporters.later)} more not due yet, ${loads(f.now.transporters.loads)}`} />
               <Figure label="Delivery receipts missing" value={String(f.now.receipt_missing)} from="Delivered, no photo yet" />
@@ -122,7 +122,7 @@ export function AnalyticsView() {
             <Empty title={since || until ? "No loads came in on these days" : "No loads yet"}>Figures appear here once shippers write. They come only from your own loads.</Empty>
           ) : (
             <>
-              <Grid wide="xl:grid-cols-3">
+              <Grid wide="xl:grid-cols-3!">
                 <Figure label="Loads" value={String(f.loads)} from={`${f.booked} booked, ${f.closed} closed, ${f.cancelled} cancelled`} />
                 <Figure label="Shippers pay" value={rupees(f.revenue)} from={`From ${loads(f.booked)} booked`} />
                 <Figure label="Transporters cost" value={rupees(f.cost)} from={`From ${loads(f.booked)} booked`} />
@@ -133,7 +133,7 @@ export function AnalyticsView() {
               <Card title="Loads by stage">
                 <Stages stages={f.stages} />
               </Card>
-              <div className="grid items-start gap-4 lg:grid-cols-2">
+              <div className="grid items-start gap-4 lg:grid-cols-2!">
                 <Best title="Best routes" group={f.lanes} enough={f.enough} />
                 <Best title="Best transporters" group={f.transporters} enough={f.enough} />
               </div>

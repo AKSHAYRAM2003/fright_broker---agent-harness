@@ -31,7 +31,7 @@ export function PauseButton({ onChange }: { onChange: () => unknown }) {
   return (
     <Button disabled={busy} title={error || "Stop all messages and the AI at once"} aria-label="Pause everything" onClick={() => void run(() => api("/pause", {}))}>
       <CirclePause className="h-4 w-4 text-[#be3420]" />
-      <span className="hidden sm:inline">{error ? "Pausing failed. Try again" : "Pause everything"}</span>
+      <span className="hidden 2xl:inline!">{error ? "Pausing failed. Try again" : "Pause everything"}</span>
     </Button>
   );
 }

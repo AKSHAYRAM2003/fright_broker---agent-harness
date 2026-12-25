@@ -69,6 +69,15 @@ def test_the_broker_decides_on_a_doubtful_receipt(asha, clock, kind, word):
     assert load["status"] == "POD_VERIFIED" and load["settlement"]["proofs"][-1]["decided_by"] == "Asha"
 
 
+def test_the_load_list_shows_the_booked_price_not_a_losing_one(asha):
+    card = quoted(asha)
+    assert asha.get("/desk")["loads"][0]["booked"] is None
+    asha.post(f"/approvals/{card['id']}/decision", approve=True)
+    [load] = [l for l in asha.get("/desk")["loads"] if l["id"] == "L1"]
+    trip = asha.get("/loads/L1")["trip"]
+    assert load["booked"] == {k: trip[k] for k in ("name", "amount", "margin")}
+
+
 def test_payments_are_checked_corrected_and_the_load_closed_by_hand(asha, clock):
     delivered(asha, clock)
     assert pay(asha, "advance", 40000).status_code == 400 and pay(asha, "advance", 0).status_code == 422

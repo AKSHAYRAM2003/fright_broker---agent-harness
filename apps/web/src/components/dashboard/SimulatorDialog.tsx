@@ -36,7 +36,7 @@ export function SimulatorDialog({ onSent, onClose }: { onSent: (loadId: string |
           </select>
         </Field>
         {!who && (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2!">
             <Field label="Shipper's name">
               <input value={name} onChange={(e) => setName(e.target.value)} className={inputStyle} />
             </Field>

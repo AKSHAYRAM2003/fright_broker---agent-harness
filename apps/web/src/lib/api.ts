@@ -23,6 +23,7 @@ export type Message = {
 export type LoadSummary = {
   id: string;
   status: string;
+  shipper_id: string;
   shipper: string;
   origin: string | null;
   destination: string | null;
@@ -41,6 +42,8 @@ export type LoadSummary = {
   asked: number;
   quotes_open: number;
   best: { name: string; amount: number } | null;
+  /** The transporter who has the load. Set from booking on. */
+  booked: { name: string; amount: number; margin: number } | null;
   waiting: boolean;
   created_at: string;
 };
