@@ -17,6 +17,8 @@ class Usage:
     cost: Optional[float] = None  # US dollars, when the gateway reports it
     cached: int = 0
     seconds: float = 0
+    written: int = 0  # the part of `tokens` the model wrote, including its private reasoning
+    reasoning: int = 0  # the part of `written` nobody sees
     failed: list[str] = field(default_factory=list, kw_only=True)  # models tried first that did not answer
     wasted: "list[Usage]" = field(default_factory=list, kw_only=True)  # answers that were paid for but could not be used
 

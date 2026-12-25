@@ -17,7 +17,21 @@ def tokens(message: dict) -> int:
     return plain // 4 + (len(text) - plain) + 4
 
 
+def newest_state_only(transcript: list[dict]) -> list[dict]:
+    """Every update carries the load's whole state, and only the newest one is true. Older copies are left out."""
+    out, seen = [], False
+    for m in reversed(transcript):
+        if m["role"] == "user":
+            update = json.loads(m["content"])
+            if seen and "state" in update:
+                m = {**m, "content": json.dumps({k: v for k, v in update.items() if k != "state"}, ensure_ascii=False)}
+            seen = seen or "state" in update
+        out.append(m)
+    return out[::-1]
+
+
 def fit(transcript: list[dict], limit: int) -> list[dict]:
+    transcript = newest_state_only(transcript)
     turns: list[list[dict]] = []
     for m in transcript:
         if m["role"] == "user" or not turns:

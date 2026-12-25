@@ -39,7 +39,7 @@ def test_no_booking_card_while_others_may_still_answer(make):
 
 
 def test_the_app_wakes_the_agent_when_the_wait_is_over_even_if_it_set_a_long_reminder(make, clock):
-    h = first_price(make, call("schedule_follow_up", minutes=120, reason="chase"), say("waiting"), BOOK, say("sent"))
+    h = first_price(make, call("schedule_follow_up", minutes=120, reason="chase"), BOOK, say("sent"))
     later(h, clock, minutes=29)
     assert not h.pending_approvals()
     later(h, clock, minutes=1)

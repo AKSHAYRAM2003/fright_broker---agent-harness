@@ -62,9 +62,10 @@ class GatewayModel:
         if not getattr(r, "choices", None):
             raise ModelError("The model gateway returned no answer.")
         choice = r.choices[0]
-        u, details = r.usage, getattr(r.usage, "prompt_tokens_details", None)
+        u, details, wrote = r.usage, getattr(r.usage, "prompt_tokens_details", None), getattr(r.usage, "completion_tokens_details", None)
         usage = {"tokens": u.total_tokens if u else sum(len(str(m)) for m in messages) // 3, "model": self.name, "cost": getattr(u, "cost", None),
-                 "cached": getattr(details, "cached_tokens", None) or 0, "seconds": time.monotonic() - started}
+                 "cached": getattr(details, "cached_tokens", None) or 0, "written": getattr(u, "completion_tokens", None) or 0,
+                 "reasoning": getattr(wrote, "reasoning_tokens", None) or 0, "seconds": time.monotonic() - started}
         if choice.finish_reason not in ("stop", "tool_calls"):
             raise ModelError(f"The model's answer was not complete ({choice.finish_reason}).", wasted=[Usage(**usage)])
         return choice, usage

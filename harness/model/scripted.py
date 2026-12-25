@@ -18,7 +18,7 @@ Step = Union[str, dict, list, Callable]
 
 class ScriptedModel:
     def __init__(self, steps):
-        self.steps, self.calls, self.seen, self.readings = list(steps), 0, [], []
+        self.steps, self.calls, self.seen, self.offered, self.readings = list(steps), 0, [], [], []
 
     def can_read(self, kind) -> bool:
         return bool(self.readings)
@@ -33,6 +33,7 @@ class ScriptedModel:
     def complete(self, messages, tools) -> Reply:
         self.calls += 1
         self.seen.append(json.loads(json.dumps(messages)))
+        self.offered.append(tools)
         step: Step = self.steps.pop(0) if self.steps else "Nothing more to do."
         if callable(step):
             step = step(messages)

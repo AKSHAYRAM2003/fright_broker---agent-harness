@@ -118,6 +118,7 @@ def snapshot(store, load_id: str) -> dict:
     """What the model is told about the load. No phone numbers."""
     load = store.load(load_id)
     asked = store.asked_transporters(load_id)
+    timer = store.row("SELECT * FROM wakeups WHERE load_id=? AND kind='timer' AND status='pending'", load_id)
     return {
         **{k: load[k] for k in ("id", "status", "shipper_id", "origin", "destination", "weight_tonnes", "vehicle", "material", "pickup", "customer_rate", "rate_basis")},
         "missing": missing(load),
@@ -126,6 +127,7 @@ def snapshot(store, load_id: str) -> dict:
         "quotes": [{k: q[k] for k in ("id", "transporter_id", "amount", "charges", "tolls_included", "status")} for q in store.quotes(load_id)],
         "waiting_for_broker": [{"approval_id": a["id"], "tool": a["tool"], "args": a["args"]}
                                for a in store.rows("SELECT * FROM approvals WHERE load_id=? AND status='pending'", load_id)],
+        **({"reminder": {"at": datetime.fromisoformat(timer["due_at"]).astimezone(IST).strftime("%a %d %b, %I:%M %p"), "reason": timer["data"]["reason"]}} if timer else {}),
         **for_model(store, load),
     }
 
@@ -264,6 +266,16 @@ class FollowUp(Text):
     transporter_id: str
 
 
+def unsaved_price(ctx: Context, transporter_id: str) -> Optional[str]:
+    """Said once per message: they already gave one clear amount and it is not saved. The agent may still ask, since the number may not be a price."""
+    m = ctx.store.last_inbound(ctx.load_id, transporter_id)
+    seen = m and ctx.store.evidence(m)
+    if not m or seen.per_tonne or seen.unclear or len(seen.money) != 1 or any(q["message_id"] == m["id"] for q in ctx.store.quotes(ctx.load_id)):
+        return None
+    why = f"{m['id']} already gives a clear amount: {min(seen.money):.0f}. If it is their total price, save it with record_quote and do not ask again. If it is not their price, send your message again."
+    return None if ctx.store.row("SELECT 1 FROM events WHERE load_id=? AND kind='tool_called' AND json_extract(data,'$.error')=?", ctx.load_id, why) else why
+
+
 def follow_up_transporter(ctx: Context, a: FollowUp):
     need_stage(ctx, SOURCING | IN_PROGRESS | AFTER, "follow up")
     trip = ctx.store.trip(ctx.load_id)
@@ -271,6 +283,8 @@ def follow_up_transporter(ctx: Context, a: FollowUp):
         raise ToolError(f"This load is booked with {trip['transporter_id']}. Do not write to the others.")
     if a.transporter_id not in ctx.store.asked_transporters(ctx.load_id):
         raise ToolError("Send this transporter a rate request first.")
+    if not trip and (why := unsaved_price(ctx, a.transporter_id)):
+        raise ToolError(why)
     return send_automatic(ctx, a.transporter_id, a.text)
 
 
@@ -322,9 +336,9 @@ class Timer(Args):
 
 
 def schedule_follow_up(ctx: Context, a: Timer):
-    need_stage(ctx, OPEN | IN_PROGRESS, "set a reminder")
-    if len(ctx.store.rows("SELECT seq FROM wakeups WHERE load_id=? AND kind='timer' AND status='pending'", ctx.load_id)) >= ctx.limits.pending_timers:
-        raise ToolError("Too many reminders are already set.")
+    """One reminder per load: every wake-up shows the whole load, so a second one would only cost another look."""
+    need_stage(ctx, OPEN, "set a reminder")
+    ctx.store.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind='timer' AND status='pending'", (ctx.load_id,))
     due = ctx.store.clock() + timedelta(minutes=a.minutes)
     ctx.store.wake(ctx.load_id, "timer", {"reason": a.reason}, due.isoformat(timespec="seconds"))
     return {"wakes_you_in_minutes": a.minutes}
@@ -473,11 +487,11 @@ TOOLS = [
     Tool("find_transporters", "List the broker's verified transporters, best lane match first.", NoArgs, find_transporters, stages=OPEN),
     Tool("send_rate_request", "Send the standard rate request to transporters. Needs route, weight and vehicle.", Transporters, send_rate_request, stages=OPEN),
     Tool("follow_up_transporter", "Send a WhatsApp message to a transporter already asked for a rate, or carrying the load.", FollowUp, follow_up_transporter),
-    Tool("record_quote", "Save a price a transporter gave. The price must be written in the message.", QuoteArgs, record_quote, stages=OPEN),
-    Tool("compare_quotes", "Rank open quotes by total cost, with margin.", NoArgs, compare_quotes, stages=OPEN),
-    Tool("schedule_follow_up", "Wake yourself later, e.g. to chase transporters who are silent.", Timer, schedule_follow_up, stages=OPEN | IN_PROGRESS),
+    Tool("record_quote", "Save a price a transporter gave. The price must be written in the message.", QuoteArgs, record_quote, stages=SOURCING),
+    Tool("compare_quotes", "Rank open quotes by total cost, with margin.", NoArgs, compare_quotes, stages=SOURCING),
+    Tool("schedule_follow_up", "Wake yourself later, e.g. to chase transporters who are silent. This ends your turn, so do it last. Replaces your earlier reminder.", Timer, schedule_follow_up, stages=OPEN),
     Tool("escalate_to_broker", "Tell the broker about something you cannot or should not handle.", Reason, escalate_to_broker),
-    Tool("send_counter_offer", "Ask the broker to approve a lower price offer to a transporter.", Counter, propose_counter, send_messages, stages=OPEN),
+    Tool("send_counter_offer", "Ask the broker to approve a lower price offer to a transporter.", Counter, propose_counter, send_messages, stages=SOURCING),
     Tool("send_customer_quote", "Ask the broker to approve sending the shipper a price.", Price, propose_customer_quote, do_customer_quote, stages=OPEN),
-    Tool("book_transporter", "Ask the broker to approve booking a quote.", Book, propose_booking, do_booking, before=wait_for_prices, stages=OPEN),
+    Tool("book_transporter", "Ask the broker to approve booking a quote.", Book, propose_booking, do_booking, before=wait_for_prices, stages=SOURCING),
 ]

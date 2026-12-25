@@ -146,3 +146,19 @@ def test_more_ways_to_say_goods_are_missing_or_spoilt(text):
 @pytest.mark.parametrize("text", ["payment not received", "balance nahi mila", "received 120 out of 120 bags", "seal intact", "truck returned", "unload ho gaya sab theek", "gate open hai", "goods received in good condition"])
 def test_other_news_is_not_damage(text):
     assert not damage(text)
+
+
+def test_nil_marked_as_a_remark_is_no_remark():
+    marked = CLEAN.replace("NIL", "[remark] NIL").replace("\n[no remarks]", "")
+    assert problems(marked) == [] and not damage(marked) and not differ([marked, CLEAN])
+
+
+@pytest.mark.parametrize("said", ["NIL 2 bags", "NIL, seal cut", "not nil", "2 boxes broken", "[unclear]"])
+def test_nil_with_anything_else_still_goes_to_the_broker(said):
+    marked = CLEAN.replace("NIL", f"[remark] {said}").replace("\n[no remarks]", "")
+    assert problems(marked) and differ([marked, CLEAN])
+
+
+def test_a_real_remark_beside_nil_still_goes_to_the_broker():
+    text = CLEAN.replace("NIL", "[remark] NIL").replace("[no remarks]", "[remark] 1 carton opened")
+    assert problems(text) and differ([text, CLEAN])

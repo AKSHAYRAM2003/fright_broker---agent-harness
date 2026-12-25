@@ -84,7 +84,7 @@ def demo(reject: bool):
         call("record_load_details", message_id="M1", origin="Peenya, Bengaluru", destination="Bhiwandi", material="Pharma", pickup="6 Jan, 2 PM", shipper_rate=52000),
         call("ask_shipper", text="Namaste ji! How many tonnes is it, and which truck do you need (32ft MXL, 10 wheeler)?"), say("Waiting for the shipper."),
         call("record_load_details", message_id="M3", weight_tonnes=14, vehicle="CONTAINER_32_MXL"), call("find_transporters"),
-        call("send_rate_request", transporter_ids=["TR_01", "TR_03"]), call("schedule_follow_up", minutes=30, reason="Chase silent transporters"), say("Waiting for rates."),
+        call("send_rate_request", transporter_ids=["TR_01", "TR_03"]), call("schedule_follow_up", minutes=30, reason="Chase silent transporters"),
         call("follow_up_transporter", transporter_id="TR_03", text="Namaste ji, please share your total rate in full digits."), say("No price in that reply."),
         call("record_quote", message_id="M8", amount=46000, tolls_included=True), say("Patil may still give a price."),
         call("compare_quotes"), call("book_transporter", quote_id="Q1"), say("Waiting for the broker."),

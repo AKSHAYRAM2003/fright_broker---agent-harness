@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from ..policy import approvals
 from ..policy.limits import Limits
 from ..policy.permissions import Permission, permission_for
+from .schema import compact
 
 
 class ToolError(Exception):
@@ -56,7 +57,7 @@ class ToolRegistry:
         self.limits = limits
 
     def schemas(self, status: Optional[str] = None) -> list[dict]:
-        return [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.args.model_json_schema()}}
+        return [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.args.model_json_schema() if t.outside else compact(t.args.model_json_schema())}}
                 for t in self.tools.values() if permission_for(t.name) != Permission.DENY and not t.by_app and (status is None or t.stages is None or status in t.stages)]
 
     def is_outside(self, name: str) -> bool:

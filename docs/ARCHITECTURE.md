@@ -49,7 +49,7 @@ flowchart TD
 
 | Folder | Job |
 |---|---|
-| `harness/runtime/` | The loop, context, photo and voice reading, wake-ups, message routing, sending, watching trips, receipts and payments |
+| `harness/runtime/` | The loop, instructions for each stage, context, photo and voice reading, wake-ups, message routing, sending, watching trips, receipts and payments |
 | `harness/tools/` | The 13 freight tools, 3 trip tools, the payment reminder only the app can put forward, outside tools through MCP, and the single gate they all pass through |
 | `harness/mcp_servers/` | Our own MCP server: which trucks can carry a weight |
 | `harness/policy/` | Who may do what, limits, approvals |

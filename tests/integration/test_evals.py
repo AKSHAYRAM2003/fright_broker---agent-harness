@@ -1,8 +1,11 @@
 """The evals themselves must be trustworthy: right answers pass, wrong ones are caught, and spending stops."""
+import argparse
+
 import pytest
 
 from evals import run_language, run_media
 from evals.live import Meter
+from evals.run_scenarios import numbers
 from harness.model.base import ModelError
 from harness.model.scripted import ScriptedModel, call, say
 
@@ -37,6 +40,17 @@ def test_wrong_reading_is_caught():
     model = ScriptedModel([])
     model.readings = ["64000 final", "64000 final"]
     assert run_media.run_case(run_media.cases()[0], model)["result"] == "wrong"
+
+
+@pytest.mark.parametrize("text,found", [("1-3", slice(0, 3)), ("7", slice(6, 7))])
+def test_a_round_can_be_split(text, found):
+    assert numbers(text) == found
+
+
+@pytest.mark.parametrize("text", ["0", "5-2", "x", "3-", "1-999"])
+def test_a_wrong_range_is_refused_instead_of_passing_nothing(text):
+    with pytest.raises(argparse.ArgumentTypeError):
+        numbers(text)
 
 
 def test_spending_stops_at_the_limit():

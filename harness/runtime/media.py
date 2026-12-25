@@ -12,6 +12,7 @@ from ..memory import stops
 from ..model.base import Media, ModelError
 from ..model.gateway import AUDIO_FORMATS
 from ..policy import approvals
+from ..sensors.evidence import for_model
 from ..sensors.numbers import redact_phones
 from ..tools.freight import NAMES
 
@@ -102,4 +103,4 @@ def _finish(h, item: dict, readings: list[str], why_not: Optional[str] = None, t
         evidence = s.evidence(m)
         unclear = {} if why_not or not evidence.unclear else {"unclear_numbers": sorted(evidence.unclear)}
         s.wake(item["load_id"], "message", {"message_id": m["id"], "from": m["contact_id"], "sender_type": s.contact(m["contact_id"])["kind"],
-                                            "message_text": redact_phones(text), "source": f"{name}, written down by AI", **unclear})
+                                            "message_text": redact_phones(text), "source": f"{name}, written down by AI", **for_model(evidence), **unclear})

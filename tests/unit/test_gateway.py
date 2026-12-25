@@ -83,9 +83,9 @@ def test_cut_off_reply_is_not_used(server):
 
 def test_cost_and_cached_tokens_are_kept(server):
     server["reply"] = json.loads(json.dumps(OK))
-    server["reply"]["usage"] |= {"cost": 0.0012, "prompt_tokens_details": {"cached_tokens": 3}}
+    server["reply"]["usage"] |= {"cost": 0.0012, "prompt_tokens_details": {"cached_tokens": 3}, "completion_tokens_details": {"reasoning_tokens": 1}}
     r = model(server).complete([{"role": "user", "content": "hi"}], [])
-    assert (r.cost, r.cached, r.model) == (0.0012, 3, "openrouter:vendor/model") and r.message["_model"] == "openrouter:vendor/model"
+    assert (r.cost, r.cached, r.written, r.reasoning, r.model) == (0.0012, 3, 2, 1, "openrouter:vendor/model") and r.message["_model"] == "openrouter:vendor/model"
     assert model(server).complete([r.message], []) and "_model" not in server["body"]["messages"][0]
 
 
