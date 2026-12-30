@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { HappyRobotLogo } from "../HappyRobotLogo";
+import { BrandLogo } from "../BrandLogo";
 
 export type View = "loads" | "dispatch" | "transporters" | "crm" | "analytics" | "messages" | "settings";
 
@@ -129,7 +129,7 @@ export function DashboardSidebar({ activeView, badges, engine, onSelectView, isM
                 title="HappyFreight Home"
                 aria-label="HappyFreight Home"
               >
-                <HappyRobotLogo iconOnly className="h-7 w-7" />
+                <BrandLogo iconOnly className="h-7 w-7" />
               </Link>
             </div>
 
@@ -229,7 +229,7 @@ export function DashboardSidebar({ activeView, badges, engine, onSelectView, isM
                 className="flex items-center gap-2.5 select-none"
                 aria-label="HappyFreight Home"
               >
-                <HappyRobotLogo iconOnly className="h-7 w-7 flex-shrink-0" />
+                <BrandLogo iconOnly className="h-7 w-7 flex-shrink-0" />
                 <span className="font-sans text-[15.5px] font-extrabold text-[#18181b] tracking-tight leading-none">
                   HappyFreight
                 </span>

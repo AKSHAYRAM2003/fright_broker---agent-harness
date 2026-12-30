@@ -2,23 +2,28 @@
 import fcntl
 import logging
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
 from ..memory.lock import AlreadyRunning
 from ..memory.store import Store
+from ..runtime import inbox
 from ..runtime.harness import Harness
 
 log = logging.getLogger("harness.worker")
 EVERY = 2  # seconds between looks for reminders and retries
+STUCK = 15 * 60  # one round never takes this long, even with slow AI answers
 
 
 class Worker:
-    def __init__(self, db: Path, build: Callable[[Store], Harness], clock, vault=None):
-        self.db, self.build, self.clock, self.vault = db, build, clock, vault
+    def __init__(self, db: Path, build: Callable[[Store], Harness], clock, vault=None, channel: Optional[Callable] = None):
+        """`channel` says what to send with. Asked before every round, because the broker can connect or disconnect WhatsApp at any time."""
+        self.db, self.build, self.clock, self.vault, self.channel = db, build, clock, vault, channel
         self.harness = self.problem = self.failed = None
         self.asked = self.done = 0
         self.stopping = False
+        self.began = None  # when the round now going on started
         self.changed = threading.Condition()
         self.thread = threading.Thread(target=self._work, name=f"worker-{db.stem}", daemon=True)
 
@@ -43,6 +48,9 @@ class Worker:
                 raise TimeoutError("The worker is still busy.")
 
     def trouble(self) -> Optional[str]:
+        began = self.began
+        if self.thread.is_alive() and began and time.monotonic() - began > STUCK:
+            return "The agent has been busy with one thing for too long. Please start the app again."
         return self.problem or (None if self.thread.is_alive() else "The agent is not running. Please start the app again.")
 
     def stop(self, seconds: float = 5):
@@ -69,13 +77,18 @@ class Worker:
                 self.harness = harness
                 self.changed.notify_all()
             while not self.stopping:
-                ticket = self.asked
+                ticket, self.began = self.asked, time.monotonic()
                 try:
+                    if self.channel:
+                        harness.channel = self.channel()
+                    if getattr(harness.channel, "number_id", None):
+                        inbox.process(harness)
                     harness.run()
                     self.problem = None
                 except Exception as e:
                     log.exception("worker %s", self.db.stem)
                     self.problem = f"The agent stopped ({type(e).__name__}) and will keep trying."
+                self.began = None
                 with self.changed:
                     self.done = ticket
                     self.changed.notify_all()
@@ -84,15 +97,15 @@ class Worker:
 
 
 class Workers:
-    def __init__(self, folder: Path, build, clock, vault=None):
-        self.folder, self.build, self.clock, self.vault = folder, build, clock, vault
+    def __init__(self, folder: Path, build, clock, vault=None, channel: Optional[Callable] = None):
+        self.folder, self.build, self.clock, self.vault, self.channel = folder, build, clock, vault, channel
         self.running: dict[str, Worker] = {}
 
     def path(self, broker_id: str) -> Path:
         return self.folder / f"{broker_id}.db"
 
     def start(self, broker_id: str):
-        worker = Worker(self.path(broker_id), self.build, self.clock, self.vault)
+        worker = Worker(self.path(broker_id), self.build, self.clock, self.vault, self.channel and (lambda: self.channel(broker_id)))
         worker.start()
         self.running[broker_id] = worker
 

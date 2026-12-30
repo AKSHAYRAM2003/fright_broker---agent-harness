@@ -10,10 +10,10 @@ A phase is finished only when its **done when** line is true. Size is relative: 
 |---|---|
 | Agent runs a load from enquiry to delivered ([phase 4](phases/PHASE_4.md)), then receipt, payments and closing ([phase 5](phases/PHASE_5.md)) | A free AI model passed 18 of the 19 loads up to booking, once. Trips and receipts are not proven on a real model |
 | Voice notes, photos, memory, model routing, MCP tools ([phase 1](phases/PHASE_1.md)) | Voice notes and languages not measured on real models |
-| Approvals, limits, crash recovery, audit log, stop switch, daily AI limit, backups, data deletion, invites ([phase 3A](phases/PHASE_3A.md)) | Runs on one computer only |
+| Approvals, limits, crash recovery, audit log, stop switch, daily AI limit, backups, data deletion, invites ([phase 3A](phases/PHASE_3A.md)) | Server setup is ready and tested here ([runbook](RUNBOOK.md)), not yet on a rented server |
 | Live dashboard, API, background worker, sign-in ([phase 2](phases/PHASE_2.md)) | Not used with a real model or real WhatsApp |
-| Simulated WhatsApp; real WhatsApp code for test numbers | Connected to a Meta test number, but no real message has arrived yet; no templates |
-| 998 tests (run again with encryption on), 33 scenarios, 28 language and price cases, 10 media cases, run on every pull request | Photos of real delivery receipts to measure the reader with |
+| Simulated WhatsApp; real WhatsApp code for test numbers | No real message has arrived yet. Templates are built, not yet approved by Meta |
+| 1,074 tests (run again with encryption on), 36 scenarios, 14 browser tests, 28 language and price cases, 10 media cases, run on every pull request | Photos of real delivery receipts to measure the reader with |
 
 ## Order
 
@@ -88,18 +88,19 @@ Listens on this machine only until hosting is ready (3A).
 
 **Status:** the parts that need no hosting are built. Details in [PHASE_3A](phases/PHASE_3A.md).
 
-- Postgres with broker separation enforced by the database
+- One encrypted file for each broker. Postgres is not needed before the pilot
 - ✅ Backups with a tested restore, a daily AI limit, a stop switch
 - ✅ Deleting one person's data, sign-up by invite only, Next.js 16.5.3
 - ✅ Encrypted contact details, automatic backups with a second copy, error alerts on the dashboard
-- Hosting, alerts when the whole app is down, password reset by email
+- ✅ Server setup, a status address for an outside monitor, password reset by email, a second sign-in step
+- A rented server and a monitor
 
 ### 3B. WhatsApp (M)
 
 - ✅ Early test version: sending, receiving, media, signature checks, delivery status, reply matching ([guide](WHATSAPP.md))
 - Try it with a real Meta account
-- Approved message templates
-- Lift the test-number list once 2C and 3A are finished
+- ✅ Message templates, STOP, and connecting a number on the dashboard. Meta still has to approve the templates
+- ✅ The test-number list is optional for a number connected on the dashboard
 
 **Needs from you:** a Meta business account and phone number. Confirm the AI rules, templates and Indian pricing with Meta **early**, because approval can take time.
 
@@ -110,7 +111,7 @@ Listens on this machine only until hosting is ready (3A).
 
 **Done when:** 50 real loads with no wrong price and no duplicate booking.
 
-✅ The landing page copied from happyrobot.ai is replaced.
+The current order of work is in the [production plan](PRODUCTION_PLAN.md), what was built for it in [PRODUCTION](phases/PRODUCTION.md), and what waits for money in [this list](WAITING_FOR_MONEY.md).
 
 ## Phase 4: After booking (L)
 

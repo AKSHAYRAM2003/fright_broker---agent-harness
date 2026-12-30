@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { AnnouncementBar } from "./header/AnnouncementBar";
-import { HappyRobotLogo } from "./HappyRobotLogo";
+import { BrandLogo } from "./BrandLogo";
 import { DesktopNav } from "./header/DesktopNav";
 import { DesktopMegaMenu } from "./header/DesktopMegaMenu";
 import { MobileDrawer } from "./header/MobileDrawer";
@@ -11,7 +12,7 @@ import { MobileDrawer } from "./header/MobileDrawer";
  * Main Header Component
  *
  * Fully modular Next.js header combining:
- * 1. <AnnouncementBar />: Top banner with Series C announcement
+ * 1. <AnnouncementBar />: Top line of news
  * 2. Main Navbar: Brand logo, desktop navigation, and mobile hamburger controls
  * 3. <DesktopMegaMenu />: Interactive multi-column mega panels (Platform & Solutions)
  * 4. <MobileDrawer />: Collapsible mobile drawer with accordions
@@ -31,9 +32,9 @@ export const Header: React.FC = () => {
       >
         <div className="mx-auto flex max-w-[1440px] items-center justify-between px-5 py-4 md:px-12">
           {/* Brand Logo */}
-          <a aria-label="HappyFreight" className="block" href="/">
-            <HappyRobotLogo className="h-7 w-auto md:h-8" />
-          </a>
+          <Link aria-label="HappyFreight" className="block" href="/">
+            <BrandLogo className="h-7 w-auto md:h-8" />
+          </Link>
 
           {/* Desktop Navigation Links & CTA */}
           <DesktopNav />

@@ -75,7 +75,7 @@ export const MobileDrawer: React.FC = () => {
                         </span>
                       </a>
                       <p className="mt-1.5 font-body text-[12.5px] normal-case leading-snug tracking-normal text-hr-ink-4">
-                        Multilingual WhatsApp voice parser (Kannada, Hindi &amp; Hinglish)
+                        Messages, photos and voice notes in English, Hindi and Kannada
                       </p>
                     </div>
                     <div>
@@ -88,7 +88,7 @@ export const MobileDrawer: React.FC = () => {
                         </span>
                       </a>
                       <p className="mt-1.5 font-body text-[12.5px] normal-case leading-snug tracking-normal text-hr-ink-4">
-                        ₹2,500 profit floor &amp; anti-hallucination rate FSM
+                        Your profit floor, and every number checked
                       </p>
                     </div>
                     <div>
@@ -97,11 +97,11 @@ export const MobileDrawer: React.FC = () => {
                         href="#platform"
                       >
                         <span className="relative font-body text-[15px] normal-case tracking-[0.01em] text-hr-ink-strong">
-                          Freight Context &amp; HITL Queue
+                          Trips &amp; Your Approvals
                         </span>
                       </a>
                       <p className="mt-1.5 font-body text-[12.5px] normal-case leading-snug tracking-normal text-hr-ink-4">
-                        VAHAN RC registry, FASTag tracking &amp; broker exception review
+                        Truck papers, trip reminders and a yes from you for every price
                       </p>
                     </div>
                   </div>
@@ -164,10 +164,10 @@ export const MobileDrawer: React.FC = () => {
                           RFQ Voice Quoting &amp; Bidding
                         </a>
                         <a className="text-[13px] text-hr-ink-2 no-underline hover:text-hr-ink-strong" href="#case-studies">
-                          FASTag Transit Tracking &amp; Alerts
+                          Trip Follow-up &amp; Alerts
                         </a>
                         <a className="text-[13px] text-hr-ink-2 no-underline hover:text-hr-ink-strong" href="#case-studies">
-                          POD &amp; Photo Bilty Settlement
+                          Proof of Delivery &amp; Payments
                         </a>
                       </div>
                     </div>
@@ -190,15 +190,15 @@ export const MobileDrawer: React.FC = () => {
                 className="block py-3.5 uppercase transition-colors hover:text-hr-ink-strong no-underline"
                 href="#platform"
               >
-                Benchmarks
+                How it works
               </a>
             </div>
             <div className="border-b border-hr-line/60">
               <a
                 className="block py-3.5 uppercase transition-colors hover:text-hr-ink-strong no-underline"
-                href="#careers"
+                href="#verticals"
               >
-                Live Fleet
+                Freight types
               </a>
             </div>
           </div>

@@ -62,7 +62,8 @@ def other_vehicle(ctx: Context, texts: list[str]) -> set[str]:
 
 def last_question(ctx: Context, m: dict) -> str:
     """Our newest message to them before this one, to understand a short answer."""
-    asked = ctx.store.row("SELECT text FROM messages WHERE load_id=? AND contact_id=? AND direction='out' AND status NOT IN ('queued','cancelled','failed') AND seq<? ORDER BY seq DESC", ctx.load_id, m["contact_id"], m["seq"])
+    asked = ctx.store.row("SELECT text FROM messages WHERE load_id=? AND contact_id=? AND direction='out' AND status NOT IN ('queued','waiting','cancelled','failed') AND seq<? "
+                          "AND released_by IS NOT ? ORDER BY seq DESC", ctx.load_id, m["contact_id"], m["seq"], m["id"])  # one they had not seen is not what they answered
     return asked["text"] if asked else ""
 
 

@@ -5,7 +5,7 @@ import { AlertRow } from "./LoadsView";
 import { MessageItem } from "./MessageItem";
 import { Button, Card, Empty, Problem } from "./ui";
 
-export function MessagesView({ alerts, onChange, onOpenLoad }: { alerts: Alert[]; onChange: () => unknown; onOpenLoad: (id: string) => void }) {
+export function MessagesView({ simulated, alerts, onChange, onOpenLoad }: { simulated: boolean; alerts: Alert[]; onChange: () => unknown; onOpenLoad: (id: string) => void }) {
   const { data, error, refresh } = usePoll<Message[]>("/messages");
   const { busy, error: failed, run } = useAction(() => Promise.all([refresh(), onChange()]));
   const lost = data?.filter((m) => m.load_id === null) ?? [];
@@ -42,7 +42,7 @@ export function MessagesView({ alerts, onChange, onOpenLoad }: { alerts: Alert[]
           </div>
         </Card>
       )}
-      {data && !data.length && <Empty title="No messages yet">WhatsApp is simulated for now. Use “Test message” to write as a shipper or a transporter.</Empty>}
+      {data && !data.length && <Empty title="No messages yet">{simulated ? "WhatsApp is simulated for now. Use “Test message” to write as a shipper or a transporter." : "What people write to your WhatsApp number appears here."}</Empty>}
       {[...threads].map(([id, messages]) => (
         <Card
           key={id}

@@ -16,7 +16,7 @@ import { Problem } from "@/components/dashboard/ui";
 import { api, type Desk, type Me, toLogin, usePoll } from "@/lib/api";
 
 export default function DashboardPage() {
-  const { data: me } = usePoll<Me>("/me", 60000);
+  const { data: me, refresh: refreshMe } = usePoll<Me>("/me", 60000);
   const { data: desk, error, refresh } = usePoll<Desk>("/desk");
   const [view, setView] = useState<View>("loads");
   const [selected, setSelected] = useState<string | null>(null);
@@ -80,13 +80,14 @@ export default function DashboardPage() {
             if (view !== "loads") go("loads");
           }}
           onMenu={() => setMenu(true)}
-          onSimulate={() => setSimulating(true)}
+          onSimulate={desk?.agent.whatsapp === "simulated" ? () => setSimulating(true) : undefined}
           onWaiting={() => go(!waiting && loose.length ? "messages" : "loads")}
           onSignOut={() => void api("/logout", {}).finally(toLogin)}
         />
         <main className={`flex-1 min-h-0 flex flex-col px-3.5 sm:px-5! lg:px-6! py-2.5 gap-2.5 ${view === "loads" ? "overflow-hidden" : "overflow-y-auto"}`}>
           {desk && <StopBanner paused={desk.paused} limit={loose.find((a) => a.kind === "daily_limit")} onChange={refresh} />}
           <Problem>{error || desk?.agent.problem}</Problem>
+          {desk?.agent.whatsapp === "disconnected" && <Problem>WhatsApp is not connected, so no messages come in or go out. The owner can connect it in Team and rules.</Problem>}
           {desk?.system.map((p) => <Problem key={p}>{p}</Problem>)}
           {!desk && !error && <p className="text-[13px] text-[#57534e]">Opening your loads…</p>}
           {desk && view !== "transporters" && view !== "settings" && (
@@ -102,19 +103,19 @@ export default function DashboardPage() {
               selected={selected}
               onSelect={setSelected}
               onChange={refresh}
-              onSimulate={() => setSimulating(true)}
+              onSimulate={desk.agent.whatsapp === "simulated" ? () => setSimulating(true) : undefined}
               onAddTransporter={() => {
                 go("transporters");
                 setAdding(true);
               }}
             />
           )}
-          {desk && view === "messages" && <MessagesView alerts={loose} onChange={refresh} onOpenLoad={openLoad} />}
+          {desk && view === "messages" && <MessagesView simulated={desk.agent.whatsapp === "simulated"} alerts={loose} onChange={refresh} onOpenLoad={openLoad} />}
           {desk && view === "transporters" && <TransportersView adding={adding} onAdding={setAdding} />}
           {desk && view === "dispatch" && <DispatchView loads={desk.loads} onOpen={openLoad} />}
           {desk && view === "crm" && <ShippersView loads={desk.loads} onOpen={openLoad} />}
           {desk && view === "analytics" && <AnalyticsView />}
-          {me && view === "settings" && <SettingsView me={me} />}
+          {me && view === "settings" && <SettingsView me={me} onChange={refreshMe} />}
         </main>
       </div>
       {simulating && (

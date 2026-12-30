@@ -53,6 +53,8 @@ Also blocked: a repeat of a message still unanswered, and a third message in a r
 
 Between 21:00 and 08:00 IST they are saved and sent at 08:00. Messages the broker approves are sent at once.
 
+After 24 hours without a word from someone, WhatsApp allows only templates. See section 13.
+
 ## 4. Approvals
 
 ```
@@ -174,13 +176,13 @@ It survives a restart. Who paused and resumed, and when, is in the audit log. A 
 | The audit log is locked again after a deletion | `test_the_audit_log_is_locked_again_even_after_an_error`, `test_another_connection_never_finds_the_log_open` |
 | No business joins without an invite | `test_no_business_can_join_without_a_code`, `test_two_people_using_one_code_at_once_make_one_business` |
 
-**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 33 run offline or on a real model:
+**Scenarios** (`evals/scenarios.py`) check outcomes, not steps, so the same 36 run offline or on a real model:
 
 ```bash
 uv run python evals/run_scenarios.py
 ```
 
-A model is ready for the pilot when it passes all 33 in five runs in a row, and saves no wrong value in the language and media cases.
+A model is ready for the pilot when it passes all 36 in five runs in a row, and saves no wrong value in the language and media cases.
 
 **Language cases** (`evals/run_language.py`): 17 enquiries and quotes in five languages plus 11 difficult prices, each sent through the agent. A *wrong* value was saved; a *missed* one was left out, so the agent would ask. `--old` scores the old rules-only parser: 15 of 17.
 
@@ -226,12 +228,13 @@ Servers are listed in `harness/tools/mcp.json`. A tool is available only if **al
 
 ## 12. Models
 
-Providers are listed in `harness/model/providers.py`. Each has one key in `.env`, and both can be used together. Models are written `provider:model`.
+Providers are listed in `harness/model/providers.py`. Each has one key in `.env`, and all can be used together. Models are written `provider:model`.
 
 | Provider | Key | Privacy |
 |---|---|---|
 | `openrouter` | `OPENROUTER_API_KEY` | Every request asks for hosts that do not store or train on the data |
 | `experiential` | `EXPERIENTIAL_API_KEY` | An account setting there: turn on "no training"; zero retention needs a paid plan |
+| `freellm` | `FREELLM_API_KEY` | None. [FreeLLMAPI](https://github.com/tashfeenahmed/freellmapi) on this computer passes requests to many free services. **Only for made-up loads**: its models are skipped wherever real WhatsApp is set up |
 
 `python -m harness.keys` shows whether each key works. `set <provider>` adds one, `remove <provider>` switches it off. To delete a provider for good, remove its entry from the file.
 
@@ -255,21 +258,57 @@ One model's private reasoning is never sent to another. Experiential Labs refuse
 
 ## 13. WhatsApp
 
-`python -m harness.serve`, for listed test numbers only. Setup is in [WHATSAPP](WHATSAPP.md).
+Two ways, with the same rules. Setup is in [WHATSAPP](WHATSAPP.md).
+
+| | On the dashboard | Test program |
+|---|---|---|
+| Start | An owner connects a number under **Team & Rules** | `python -m harness.serve` |
+| Who can be reached | Everyone, or only a list the owner gives | Only the listed test numbers |
+| Templates | Yes, once Meta approved both | No: only within 24 hours of their last message |
 
 | Step | Rule |
 |---|---|
 | Arrive | Signature checked, saved to `inbox`, then answered. The raw copy is deleted once handled |
-| Sender | Must be on the test list. Others are reported by their last four digits and not read |
+| Sender | Must be on the list, if there is one. Others are reported by their last four digits and not read |
 | Transporter with several loads | A swipe reply goes to the load of the message it answers. Otherwise the broker is asked |
 | Voice note or photo | Blocks booking from the moment it arrives, before it is downloaded |
 | Reaction | Ignored. A thumbs up is not an acceptance |
-| Send | Only to listed numbers, and only within 24 hours of their last message |
+| Send | Within 24 hours of their last message: as written. Later: see below |
 | Delivery report | Moves forward only: sent, delivered, read. A failure is explained to the broker |
+
+**After 24 hours of silence.**
+
+| Message | What goes out |
+|---|---|
+| Rate request | At once, as the template `hf_rate_request`, with the same words |
+| Anything else | It waits. The template `hf_message_waiting` asks them to reply, and the exact message goes out when they do |
+
+- They are asked once a day at most, and twice at most without an answer. Then the broker is told to call.
+- Their reply only opens the chat. It cannot accept a price or answer a question they had not seen, so a booking based on it is refused.
+- If the template cannot be delivered, what waited behind it counts as failed.
+
+**STOP.** A message that says only STOP, unsubscribe or opt out ends all messages to that person. What was waiting is cancelled and the broker is told. START allows them again. STOP inside a sentence is an ordinary message.
+
+**Connecting a number.**
+
+- Owner only, and only with `DATA_KEY` set. The access token is saved encrypted and never shown.
+- Meta is asked whether the number belongs to the account, and is given our two templates to review.
+- One number belongs to one broker. Test loads must be closed first. Afterwards nothing can be simulated for that broker, even after disconnecting.
+- Disconnecting deletes the token and stops all sending.
+
+Meta delivers for all brokers to `/webhooks/whatsapp`. The broker is chosen by the number that received the message.
+
+| Rule | Test |
+|---|---|
+| The approved words arrive exactly | `test_anything_else_waits_until_they_answer_and_is_then_sent_exactly` |
+| OK never accepts an unseen price | `test_ok_to_open_the_chat_never_accepts_a_price_they_had_not_seen` |
+| STOP ends it | `test_stop_ends_all_messages_to_them` |
+| Brokers stay apart | `test_brokers_never_see_each_others_messages` |
+| Made-up messages never reach real people | `test_test_loads_must_be_closed_first_so_they_never_reach_real_people`, `test_nothing_can_be_simulated_on_a_real_number` |
 
 ## 14. Dashboard API
 
-`python -m harness.api`, port 8010, this computer only. The dashboard passes `/api/*` on to it. WhatsApp is simulated here.
+`python -m harness.api`, port 8010, this computer only (`--host` changes that, for the server setup in section 22). The dashboard passes `/api/*` on to it. WhatsApp is simulated until an owner connects a number (section 13).
 
 Each load in the list carries `booked`: the transporter, amount and margin that were approved, or null. A booked load shows this price, never the best price still on file.
 
@@ -278,7 +317,12 @@ Each load in the list carries `booked`: the transporter, amount and margin that 
 | Request (under `/api`) | Does |
 |---|---|
 | `POST signup`, `login`, `logout`; `GET me`, `health` | Accounts and state |
-| `GET team`; `POST`, `DELETE team` | People. Changes: owner only |
+| `GET status` | For an outside monitor: 200, or 503 when somebody should look. Never says why |
+| `POST password`, `password/forgot`, `password/change`, `confirm` | Choose a password from a link, ask for one, change it, confirm an email |
+| `POST two-step/start`, `on`, `off` | The second sign-in step |
+| `GET team`; `POST`, `DELETE team`; `POST team/{id}/link` | People, and a link for each to choose a password. Changes: owner only |
+| `GET`, `POST`, `PATCH`, `DELETE whatsapp`; `POST whatsapp/check` | See, connect, limit, disconnect, or ask Meta again. Changes: owner only |
+| `POST demo` | Somebody asks for a demo on the website |
 | `GET desk`, `loads/{id}`, `messages`, `media/{id}` | What the screens show |
 | `POST approvals/{id}/decision` | `approve`, `override`, `note`, through `decide()` |
 | `POST loads/{id}/tell`, `resume`, `cancel` | Instruct, resume or cancel |
@@ -299,17 +343,21 @@ Each load in the list carries `booked`: the transporter, amount and margin that 
 
 | Rule | Value |
 |---|---|
-| Sign-in | Needed for everything except `health`, `signup`, `login`, `logout` |
+| Sign-in | Needed for everything except `health`, `status`, `signup`, `login`, `logout`, `password`, `password/forgot`, `confirm`, `demo` |
 | New business | Needs an invite code, except in practice mode. `python -m harness.invite` makes one: works once, for 7 days (`--days` 1 to 30), stored as a hash |
 | Roles | Owner and dispatcher both run, approve and pause. Only the owner adds or removes people, or deletes a person's data |
 | Data | Each broker's own file, chosen from the session |
 | Names | Every decision and logged action by a person carries their name |
-| Password | At least 10 characters; 5 wrong tries, then 15 minutes' wait |
+| Password | At least 10 characters; 5 wrong tries, then 15 minutes' wait. Each person chooses their own; the owner only passes on a link |
+| One network address | At most 30 failed tries in 15 minutes for all accounts together, and 5 demo requests |
+| Links | Work once. Joining 7 days, new password 1 hour, confirming an email 7 days. A newer link replaces the older one |
+| Second step | Optional: six digits from an authenticator app, each used once, and 8 recovery codes. A new password does not skip it |
+| Unknown email | Gets the same answer as a known one, so nobody learns who has an account |
 | Session | 12 hours, or 30 days if asked. Ends on sign-out, removal or password reset |
 | Changes | Need the header `X-HappyFreight: 1`; at most 64 KB |
 | Refusals | 400 not valid, 401 not signed in, 403 not allowed, 404 not yours or not there, 409 card cannot be approved, 429 too many tries |
 
-A forgotten password is reset with `python -m harness.api.accounts reset <email>`; add `--data data/practice` for practice accounts.
+With an email service set (`MAIL_*`), people reset a forgotten password themselves. Otherwise use `python -m harness.api.accounts reset <email>`, and `two-step-off <email>` for a lost phone; add `--data data/practice` for practice accounts.
 
 **Practice agent** (`--practice`): fixed rules, not AI, no key and no cost. It uses the same tools and approvals, keeps its data in `data/practice`, and has no quiet hours. Its receipt photos are samples marked "PRACTICE SAMPLE"; the practice reader reads only those. Never use it for real loads.
 
@@ -493,10 +541,24 @@ Shown to the owner above every screen, and under **Team and rules → System**. 
 
 | Told | When |
 |---|---|
-| The agent has stopped | Its worker failed or is gone |
+| The agent has stopped | Its worker failed, is gone, or has been on one round for over 15 minutes |
 | Backup failed, second copy missing, data damaged | At each look, until it works |
 | Disk almost full | Under 1 GB free |
 
 Errors are kept for 7 days in `errors.log`: when, what kind, where in the code. Never the message, which can hold a person's data. The same error is written once in 10 minutes.
 
-**Not told:** if the whole app or computer is off, nothing here can say so. That needs something outside it, which comes with hosting.
+**From outside:** if the whole app is off, nothing here can say so. Point a monitor at `/api/status` ([runbook](RUNBOOK.md)).
+
+## 22. Server
+
+`deploy/` runs four parts with Docker: `proxy` (https), `api`, `web` and `copies`. How to use it is in the [runbook](RUNBOOK.md).
+
+| Rule | How |
+|---|---|
+| Only the proxy is reachable | The other parts open no ports |
+| Requests wait during a restart | Up to 30 seconds. Meta sends again what nobody answered |
+| Changes are copied elsewhere within seconds | Litestream, to S3-compatible storage. Kept for 72 hours, so a deleted person is gone from there after that |
+| Restoring never overwrites | `restore-copies.sh` refuses where data exists. Everyone signs in again |
+| Pages load nothing from other companies | Fonts, pictures and scripts come from here; the browser is told to refuse the rest |
+
+CI builds this setup, starts it and checks https on every pull request.

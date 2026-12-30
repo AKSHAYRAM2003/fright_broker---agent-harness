@@ -3,31 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AlertCircle, Building2, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, MessageSquare, ShieldCheck, Sparkles, User } from "lucide-react";
-import { AuthShowcase } from "@/components/auth/AuthShowcase";
-import { HappyRobotLogo } from "@/components/HappyRobotLogo";
+import { Building2, Eye, EyeOff, KeyRound, Loader2, Lock, Mail, MessageSquare, Sparkles, User } from "lucide-react";
+import { AuthShell, icon, muted, Notice } from "@/components/auth/AuthShell";
 import { api, useAction, usePoll } from "@/lib/api";
-
-const muted = { fontSize: "12.5px", color: "#57534e" };
-const icon = { width: "16px", height: "16px", color: "#6f675c", flexShrink: 0 };
-
-const Notice = ({ children }: { children?: string }) => (
-  <div role="alert" className={`auth-expand-panel ${children ? "is-open" : ""}`} style={{ marginBottom: children ? "1.25rem" : 0 }}>
-    <div className="auth-expand-inner">
-      {children && (
-        <div className="auth-alert-banner is-error">
-          <AlertCircle style={{ ...icon, marginTop: "2px", color: "#ef4444" }} />
-          <span>{children}</span>
-        </div>
-      )}
-    </div>
-  </div>
-);
 
 export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   const router = useRouter();
   const signup = mode === "signup";
-  const [form, setForm] = useState({ business: "", name: "", email: "", password: "", invite: "" });
+  const [form, setForm] = useState({ business: "", name: "", email: "", password: "", invite: "", code: "" });
+  const [codeNeeded, setCodeNeeded] = useState(false);
   const { data: health } = usePoll<{ invite_needed: boolean }>(signup ? "/health" : null, 60000);
   const [remember, setRemember] = useState(false);
   const [show, setShow] = useState(false);
@@ -81,26 +65,12 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
   );
 
   return (
-    <div className="auth-wrapper">
-      <AuthShowcase mode={mode} />
-      <div className="auth-form-panel">
-        <div className="auth-top-bar">
-          <Link href="/" className="auth-brand-link" aria-label="HappyFreight - Return to Home">
-            <HappyRobotLogo className="h-6 sm:h-7 w-auto" />
-          </Link>
-          <Link href={signup ? "/login" : "/signup"} className="auth-nav-link">
-            <span className="auth-nav-text">{signup ? "Sign in" : "Create an account"}</span>
-            <span className="auth-nav-arrow" aria-hidden="true">
-              →
-            </span>
-          </Link>
-        </div>
-
-        <div className={`auth-form-container ${signup ? "auth-form-container-wide" : ""}`}>
-          <h1 className="auth-title">{signup ? "Deploy your autonomous harness" : "Log in to your harness"}</h1>
-          <p className="auth-subtitle">
-            {signup ? "Set up your brokerage. You become the owner, and you can add dispatchers afterwards." : "Open your loads, transporter prices and approvals."}
-          </p>
+    <AuthShell
+      mode={mode}
+      title={signup ? "Deploy your autonomous harness" : "Log in to your harness"}
+      subtitle={signup ? "Set up your brokerage. You become the owner, and you can add dispatchers afterwards." : "Open your loads, transporter prices and approvals."}
+      other={signup ? { href: "/login", label: "Sign in" } : { href: "/signup", label: "Create an account" }}
+    >
           <Notice>{error}</Notice>
 
           {!signup && (
@@ -141,7 +111,13 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               onSubmit={(e) => {
                 e.preventDefault();
                 void run(async () => {
-                  await api(signup ? "/signup" : "/login", signup ? form : { email: form.email, password: form.password, remember });
+                  const { code, ...account } = form;
+                  const done = await api<{ ok: boolean }>(signup ? "/signup" : "/login", signup ? account : { email: form.email, password: form.password, remember, code });
+                  if (!done.ok) {
+                    setCodeNeeded(true);
+                    return;
+                  }
+                  setForm({ ...form, password: "", code: "" }); // the browser keeps this page in memory after moving on
                   router.push("/dashboard");
                 });
               }}
@@ -161,6 +137,12 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               )}
               {field("email", signup ? "Email" : "Corporate Email", "email", Mail, "dispatcher@logistics.in", "email")}
               {field("password", signup ? "Workspace Master Password" : "Password", signup ? "new-password" : "current-password", Lock, signup ? "Minimum 10 characters" : "••••••••••••", "password")}
+              {codeNeeded && (
+                <div>
+                  {field("code", "Code from your authenticator app", "one-time-code", KeyRound, "6 digits")}
+                  <p style={{ ...muted, margin: "6px 0 0" }}>Lost your phone? Type one of your recovery codes instead.</p>
+                </div>
+              )}
               {signup ? (
                 <div style={{ borderRadius: "8px", border: "1px solid #dad5cc", backgroundColor: "#f7f6f4", padding: "14px" }}>
                   <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "4px 8px", fontSize: "12px", textTransform: "uppercase", letterSpacing: "0.1em", color: "#070707", marginBottom: "4px" }}>
@@ -173,10 +155,15 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
                   <p style={{ ...muted, lineHeight: 1.5, margin: 0 }}>Below ₹2,500 or 5% margin, a booking needs your extra confirmation.</p>
                 </div>
               ) : (
-                <label style={{ ...muted, display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", paddingTop: "4px" }}>
-                  <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
-                  Remember terminal (30 days)
-                </label>
+                <div style={{ ...muted, display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "8px", paddingTop: "4px" }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer" }}>
+                    <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+                    Remember terminal (30 days)
+                  </label>
+                  <Link href="/forgot" style={{ color: "#57534e" }}>
+                    Forgot password?
+                  </Link>
+                </div>
               )}
               <button type="submit" disabled={busy} className="auth-submit-btn">
                 <span aria-hidden="true" className="btn-curtain" />
@@ -188,30 +175,6 @@ export function AuthForm({ mode }: { mode: "login" | "signup" }) {
               </button>
             </form>
           )}
-        </div>
-
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            borderTop: "1px solid rgba(218, 213, 204, 0.7)",
-            paddingTop: "1.25rem",
-            fontSize: "12px",
-            textTransform: "uppercase",
-            letterSpacing: "0.1em",
-            color: "#57534e",
-          }}
-        >
-          <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <ShieldCheck style={{ width: "16px", height: "16px", color: "#059669" }} />
-            Every booking waits for you
-          </span>
-          <Link href="/privacy" style={{ color: "#57534e", textDecoration: "none" }}>
-            Privacy Policy
-          </Link>
-        </div>
-      </div>
-    </div>
+    </AuthShell>
   );
 }

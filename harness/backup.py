@@ -212,9 +212,9 @@ def _swap(data: Path, new: list[str], gone: list[str]):
 
 
 def _sign_everyone_out(accounts: Path):
-    """An old session or invite code must not come back to life."""
+    """An old session, invite code or password link must not come back to life."""
     with closing(sqlite3.connect(accounts)) as db, db:
-        for table in ("sessions", "invites"):
+        for table in ("sessions", "invites", "links"):
             if db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone():
                 db.execute(f"DELETE FROM {table}")
 

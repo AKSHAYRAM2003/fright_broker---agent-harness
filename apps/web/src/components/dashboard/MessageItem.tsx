@@ -3,8 +3,11 @@ import { type Message, when } from "@/lib/api";
 
 const STATUS: Record<string, string> = {
   queued: "Waiting to go out",
+  waiting: "Waiting for their reply, then it goes out",
   sending: "Sending",
   sent: "Sent",
+  delivered: "Delivered",
+  read: "Read",
   failed: "Not delivered",
   cancelled: "Cancelled, not sent",
   unknown: "May not have gone out",
@@ -33,7 +36,7 @@ export const MessageItem = ({ m }: { m: Message }) => {
           {m.media_status === "waiting" ? "Being read…" : m.text}
         </p>
         {out && m.status !== "sent" && (
-          <p className="mt-1 text-[12px] font-semibold text-[#92400e]">
+          <p className={`mt-1 text-[12px] font-semibold ${["delivered", "read"].includes(m.status) ? "text-[#57534e]" : "text-[#92400e]"}`}>
             {STATUS[m.status] ?? m.status}
             {m.status === "queued" && m.send_after ? ` after ${when(m.send_after)}` : ""}
           </p>

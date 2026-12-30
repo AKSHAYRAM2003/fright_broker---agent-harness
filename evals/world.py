@@ -2,6 +2,7 @@
 from datetime import datetime, timedelta, timezone
 from functools import cache
 
+from harness.channels import templates
 from harness.channels.simulated import SimulatedWhatsApp
 from harness.memory.directory import seed_transporters
 from harness.memory.store import Store
@@ -10,6 +11,15 @@ from harness.runtime.harness import Harness
 from harness.tools import mcp
 
 outside_tools = cache(mcp.from_file)
+
+
+class RealRules(SimulatedWhatsApp):
+    """Simulated, but with WhatsApp's own rule: after 24 hours of silence only templates may be sent."""
+    reply_window, templates, business = timedelta(hours=24), True, "Asha Freight"
+
+    def send_template(self, phone, name, params, key):
+        self.sent.append({"phone": phone, "text": templates.render(name, params), "key": key, "template": name})
+        return f"sim.{key}"
 
 
 class World:

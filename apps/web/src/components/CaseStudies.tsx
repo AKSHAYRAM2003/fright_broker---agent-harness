@@ -13,18 +13,18 @@ export const CaseStudies: React.FC = () => {
           <div className="mb-12 flex flex-wrap items-start justify-between gap-8 md:mb-14 md:gap-10">
             <div>
               <h2 className="font-body text-[29px] leading-[1.04] tracking-[-0.02em] text-hr-ink-strong md:text-[46px]">
-                Deployed on <span className="text-hr-accent">India&apos;s highways.</span>
+                Built for <span className="text-hr-accent">India&apos;s highways.</span>
               </h2>
             </div>
             <p className="max-w-[420px] text-[15.5px] leading-[1.65] text-hr-ink-3">
-              Battle-tested across high-density freight corridors full of vernacular voice notes, toll exceptions, and real broker margin stakes.
+              Made for busy corridors, messages in mixed languages, and brokers whose profit on a load is a few thousand rupees.
             </p>
           </div>
           <div className="grid grid-cols-1 gap-px border-y border-hr-line bg-hr-line sm:grid-cols-3">
             <div>
               <a
                 className="group relative block aspect-square overflow-hidden bg-hr-cell no-underline"
-                href="#corridors"
+                href="#platform"
               >
                 <div className="relative h-full w-full overflow-hidden bg-hr-cell">
                   <picture>
@@ -69,10 +69,10 @@ export const CaseStudies: React.FC = () => {
                 </div>
                 <div className="pointer-events-none absolute bottom-6 left-6 right-6">
                   <div className="max-w-[22ch] font-body text-[19px] leading-[1.2] text-hr-lumen">
-                    Automating 1,200+ monthly loads with zero rate hallucination
+                    Every price is checked against the message it came from
                   </div>
                   <span className="mt-4 inline-flex items-center gap-2 border border-hr-border-cta px-4 py-[9px] font-mono text-[11px] uppercase tracking-[0.08em] text-hr-signal transition-colors group-hover:border-hr-stone">
-                    Explore corridor
+                    See how it works
                     <span aria-hidden="true" className="text-hr-rust">
                       →
                     </span>
@@ -83,7 +83,7 @@ export const CaseStudies: React.FC = () => {
             <div>
               <a
                 className="group relative block aspect-square overflow-hidden bg-hr-cell no-underline"
-                href="#corridors"
+                href="#platform"
               >
                 <div className="relative h-full w-full overflow-hidden bg-hr-cell">
                   <picture>
@@ -128,10 +128,10 @@ export const CaseStudies: React.FC = () => {
                 </div>
                 <div className="pointer-events-none absolute bottom-6 left-6 right-6">
                   <div className="max-w-[22ch] font-body text-[19px] leading-[1.2] text-hr-lumen">
-                    Vernacular Hindi & Kannada voice ingestion with margin guardrails
+                    Understands English, Hindi and Kannada, also mixed
                   </div>
                   <span className="mt-4 inline-flex items-center gap-2 border border-hr-border-cta px-4 py-[9px] font-mono text-[11px] uppercase tracking-[0.08em] text-hr-signal transition-colors group-hover:border-hr-stone">
-                    Explore corridor
+                    See how it works
                     <span aria-hidden="true" className="text-hr-rust">
                       →
                     </span>
@@ -142,7 +142,7 @@ export const CaseStudies: React.FC = () => {
             <div>
               <a
                 className="group relative block aspect-square overflow-hidden bg-hr-cell no-underline"
-                href="#corridors"
+                href="#platform"
               >
                 <div className="relative h-full w-full overflow-hidden bg-hr-cell">
                   <picture>
@@ -187,10 +187,10 @@ export const CaseStudies: React.FC = () => {
                 </div>
                 <div className="pointer-events-none absolute bottom-6 left-6 right-6">
                   <div className="max-w-[22ch] font-body text-[19px] leading-[1.2] text-hr-lumen">
-                    94% autonomous WhatsApp RFQ matching and instant POD clearance
+                    From the first message to proof of delivery in one place
                   </div>
                   <span className="mt-4 inline-flex items-center gap-2 border border-hr-border-cta px-4 py-[9px] font-mono text-[11px] uppercase tracking-[0.08em] text-hr-signal transition-colors group-hover:border-hr-stone">
-                    Explore corridor
+                    See how it works
                     <span aria-hidden="true" className="text-hr-rust">
                       →
                     </span>

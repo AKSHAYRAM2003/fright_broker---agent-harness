@@ -25,7 +25,7 @@ def test_removing_a_key_removes_that_provider_and_says_so(gone, left):
 
 
 @pytest.mark.parametrize("change,message", [
-    ({"OPENROUTER_API_KEY": "", "EXPERIENTIAL_API_KEY": ""}, "OPENROUTER_API_KEY or EXPERIENTIAL_API_KEY"),
+    ({"OPENROUTER_API_KEY": "", "EXPERIENTIAL_API_KEY": ""}, "OPENROUTER_API_KEY or EXPERIENTIAL_API_KEY or FREELLM_API_KEY"),
     ({"MODEL_NAME": "", "MODEL_FALLBACKS": ""}, "MODEL_NAME"),
     ({"MODEL_NAME": "v/main"}, "openrouter:v/main or experiential:v/main"),
     ({"EXPERIENTIAL_API_KEY": "", "MODEL_NAME": "experiential:x", "MODEL_FALLBACKS": ""}, "EXPERIENTIAL_API_KEY")])
@@ -76,3 +76,35 @@ def test_a_wrong_clipboard_changes_nothing_and_is_not_shown(tmp_path, monkeypatc
         keys.main(["set", "openrouter", "--copied"])
     out = capsys.readouterr()
     assert not (tmp_path / ".env").exists() and (not clipboard or clipboard not in out.out + out.err)
+
+
+FREE = {"FREELLM_API_KEY": "freellmapi-x", "EXPERIENTIAL_API_KEY": "xpl_b", "MODEL_NAME": "freellm:some-model", "MODEL_FALLBACKS": "experiential:main", "MODEL_IMAGE": "freellm:eyes"}
+
+
+def test_free_models_answer_on_made_up_loads():
+    m = router_from_env(FREE)
+    assert [x.name for x in m.chat] == ["freellm:some-model", "experiential:main"] and m.can_read("image")
+    assert "127.0.0.1:3002" in str(m.chat[0].client.base_url)
+
+
+def test_free_models_never_see_real_people():
+    """Free services behind it may keep or train on what they are sent."""
+    m = router_from_env(FREE, real_people=True)
+    assert [x.name for x in m.chat] == ["experiential:main"] and not m.can_read("image")
+    assert "real" in m.skipped[0] and "freellm:some-model" in m.skipped[0]
+
+
+def test_only_free_models_and_real_people_does_not_start():
+    with pytest.raises(ValueError, match="real"):
+        router_from_env({**FREE, "MODEL_FALLBACKS": ""}, real_people=True)
+
+
+@pytest.mark.parametrize("answer,said", [('{"data": [{"id": "a"}]}', "key works"), ('{"data": {"limit_remaining": 2.5}}', "$2.50 left"), ('{"data": {}}', "no spending limit")])
+def test_a_key_check_understands_each_providers_answer(monkeypatch, answer, said):
+    import io
+    monkeypatch.setattr(keys, "urlopen", lambda *a, **k: io.StringIO(answer))
+    assert said in keys.check(providers.PROVIDERS["openrouter"], "sk-or-a")
+
+
+def test_free_is_a_known_price():
+    assert providers.PROVIDERS["freellm"].price("anything") == 0

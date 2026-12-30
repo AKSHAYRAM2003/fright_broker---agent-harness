@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-export type Me = { id: string; name: string; email: string; role: "owner" | "dispatcher"; business: string };
+export type Me = { id: string; name: string; email: string; role: "owner" | "dispatcher"; business: string; two_step: boolean; email_confirmed: boolean };
+
+export type Colleague = Pick<Me, "id" | "name" | "email" | "role"> & { joined: boolean };
+
+export type WhatsAppState =
+  | { state: "simulated" | "disconnected"; possible: boolean }
+  | { state: "connected"; possible: boolean; number: string; name: string; connected_at: string; templates: { name: string; status: string }[]; only: string[] };
 
 export type Message = {
   seq: number;
@@ -106,7 +112,7 @@ export type Desk = {
   loads: LoadSummary[];
   approvals: Approval[];
   alerts: Alert[];
-  agent: { practice: boolean; running: boolean; problem: string | null };
+  agent: { practice: boolean; running: boolean; problem: string | null; whatsapp: "simulated" | "connected" | "disconnected" };
   /** What is wrong with the app itself. Empty for a dispatcher, who cannot fix it. */
   system: string[];
   paused: Pause | null;
@@ -225,7 +231,7 @@ export async function api<T = { ok: true }>(path: string, body?: unknown, method
       ? detail
       : Array.isArray(detail)
         ? detail.map((d: { loc: string[]; msg: string }) => `${d.loc.at(-1)}: ${d.msg}`).join(". ")
-        : "The HappyFreight service is not answering. Start it with: uv run python -m harness.api --practice",
+        : "HappyFreight is not answering right now. Please try again in a minute.",
     response.status,
   );
 }

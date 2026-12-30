@@ -1,17 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { api, type Me, useAction, usePoll } from "@/lib/api";
+import { api, type Colleague, type Me, useAction, usePoll } from "@/lib/api";
+import { AccountCard } from "./AccountCard";
 import { SafetyCards } from "./Safety";
 import { Badge, Button, Card, Field, inputStyle, Problem } from "./ui";
+import { WhatsAppCard } from "./WhatsAppCard";
 
-export function SettingsView({ me }: { me: Me }) {
+export function SettingsView({ me, onChange }: { me: Me; onChange: () => unknown }) {
   return (
     <div className="space-y-4">
       <h1 className="text-lg font-bold text-[#18181b]">Team and rules</h1>
       <div className="grid items-start gap-4 lg:grid-cols-2!">
         <Rules />
+        <WhatsAppCard me={me} />
         <Team me={me} />
+        <AccountCard me={me} onChange={onChange} />
         <SafetyCards me={me} />
       </div>
     </div>
@@ -55,9 +59,15 @@ function Rules() {
 }
 
 function Team({ me }: { me: Me }) {
-  const { data, error, refresh } = usePoll<Omit<Me, "business">[]>("/team", 10000);
+  const { data, error, refresh } = usePoll<Colleague[]>("/team", 10000);
   const action = useAction(refresh);
-  const empty = { name: "", email: "", password: "" };
+  const empty = { name: "", email: "" };
+  const [link, setLink] = useState<{ name: string; url: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const show = (name: string, path: string) => {
+    setLink({ name, url: `${window.location.origin}${path}` });
+    setCopied(false);
+  };
   const [form, setForm] = useState(empty);
   const [leaving, setLeaving] = useState("");
   return (
@@ -69,7 +79,12 @@ function Team({ me }: { me: Me }) {
               <strong>{p.name}</strong> <span className="break-all text-[#57534e]">{p.email}</span>
             </span>
             <span className="flex items-center gap-2">
-              <Badge tone={p.role === "owner" ? "blue" : "grey"}>{p.role === "owner" ? "Owner" : "Dispatcher"}</Badge>
+              <Badge tone={p.role === "owner" ? "blue" : p.joined ? "grey" : "amber"}>{p.role === "owner" ? "Owner" : p.joined ? "Dispatcher" : "Has not joined yet"}</Badge>
+              {me.role === "owner" && p.role !== "owner" && (
+                <Button kind="quiet" disabled={action.busy} aria-label={`New link for ${p.name}`} onClick={() => void action.run(async () => show(p.name, (await api<{ path: string }>(`/team/${p.id}/link`, {})).path))}>
+                  New link
+                </Button>
+              )}
               {me.role === "owner" && p.role !== "owner" && (
                 <Button
                   kind={leaving === p.id ? "main" : "quiet"}
@@ -84,12 +99,26 @@ function Team({ me }: { me: Me }) {
           </li>
         ))}
       </ul>
+      {link && (
+        <div role="status" className="mb-4 space-y-2 rounded-xl border border-[#a7f3d0] bg-[#ecfdf5] p-3 text-[13px]">
+          <p>
+            Send this link to <strong>{link.name}</strong>, for example on WhatsApp. They choose their own password with it. It works once, for 7 days.
+          </p>
+          <input readOnly aria-label="Link to pass on" value={link.url} onFocus={(e) => e.target.select()} className={inputStyle} />
+          <div className="flex gap-2">
+            <Button onClick={() => void navigator.clipboard.writeText(link.url).then(() => setCopied(true))}>{copied ? "Copied" : "Copy link"}</Button>
+            <Button kind="quiet" onClick={() => setLink(null)}>
+              Done
+            </Button>
+          </div>
+        </div>
+      )}
       {me.role === "owner" ? (
         <form
           className="space-y-3"
           onSubmit={(e) => {
             e.preventDefault();
-            void action.run(() => api("/team", form)).then((ok) => ok && setForm(empty));
+            void action.run(async () => show(form.name, (await api<{ path: string }>("/team", form)).path)).then((ok) => ok && setForm(empty));
           }}
         >
           <h4 className="text-[13px] font-bold">Add a dispatcher</h4>
@@ -98,9 +127,6 @@ function Team({ me }: { me: Me }) {
           </Field>
           <Field label="Email">
             <input required type="email" autoComplete="off" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={inputStyle} />
-          </Field>
-          <Field label="First password" hint="At least 10 characters. Tell it to them yourself; no email is sent.">
-            <input required type="password" autoComplete="new-password" minLength={10} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inputStyle} />
           </Field>
           <Button type="submit" disabled={action.busy}>
             Add dispatcher

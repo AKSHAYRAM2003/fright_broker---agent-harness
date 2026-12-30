@@ -220,7 +220,7 @@ def _erase(store, d: dict):
         _change(store, "payments", "id", p, **{k: clean(p[k], p["load_id"]) for k in ("note", "removed_why")})
     store.db.execute("DELETE FROM media WHERE message_id IN (SELECT id FROM messages WHERE contact_id=?)", (me["id"],))
     # WhatsApp's own message id has the phone number inside it.
-    store.db.execute("UPDATE messages SET text=?, external_id=NULL, status=CASE status WHEN 'queued' THEN 'cancelled' ELSE status END WHERE contact_id=?", (GONE, me["id"]))
+    store.db.execute("UPDATE messages SET text=?, external_id=NULL, template='null', status=CASE WHEN status IN ('queued','waiting') THEN 'cancelled' ELSE status END WHERE contact_id=?", (GONE, me["id"]))
     for l in store.rows("SELECT * FROM loads"):
         _change(store, "loads", "id", l, **{k: find.scrub(l[k]) for k in ("origin", "destination", "material", "pickup", "held")})
     for n in store.rows("SELECT * FROM notes"):

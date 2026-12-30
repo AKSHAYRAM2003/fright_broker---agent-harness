@@ -49,8 +49,9 @@ CREATE TABLE IF NOT EXISTS model_calls(seq INTEGER PRIMARY KEY, load_id TEXT NOT
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events BEGIN SELECT RAISE(ABORT, 'the audit log is append-only'); END;
 """
-ADDED = {"approvals": {"decided_by": "TEXT"}, "media": {"remote_id": "TEXT"}, "contacts": {"deleted_at": "TEXT"}}  # columns that files made by an older version may lack
-JSON_COLUMNS = {"lanes", "args", "facts", "warnings", "terms", "data", "readings", "problems"}
+ADDED = {"approvals": {"decided_by": "TEXT"}, "media": {"remote_id": "TEXT"}, "contacts": {"deleted_at": "TEXT", "opted_out": "INTEGER NOT NULL DEFAULT 0"},
+         "messages": {"template": "TEXT NOT NULL DEFAULT 'null'", "released_by": "TEXT"}}  # columns that files made by an older version may lack
+JSON_COLUMNS = {"lanes", "args", "facts", "warnings", "terms", "data", "readings", "problems", "template"}
 
 
 def normalize_phone(phone: str) -> str:
@@ -191,7 +192,7 @@ class Store:
     def stop_waiting(self, load_id: str):
         """Cancels reminders and unsent agent messages once sourcing is over."""
         self.db.execute("UPDATE wakeups SET status='cancelled' WHERE load_id=? AND kind IN ('timer','nothing_planned','prices_due') AND status='pending'", (load_id,))
-        self.db.execute("UPDATE messages SET status='cancelled' WHERE load_id=? AND direction='out' AND kind!='approved' AND status='queued'", (load_id,))
+        self.db.execute("UPDATE messages SET status='cancelled' WHERE load_id=? AND direction='out' AND kind!='approved' AND status IN ('queued','waiting')", (load_id,))
 
     # --- writes shared by several parts ---------------------------------
     def append_transcript(self, load_id: str, message: dict):
@@ -214,10 +215,12 @@ class Store:
                         seconds=round(usage.seconds, 2), failed="; ".join(usage.failed) or None, created_at=self.now())
             self.db.execute("UPDATE loads SET tokens_used=tokens_used+? WHERE id=?", (usage.tokens, load_id))
 
-    def queue_message(self, load_id: str, contact_id: str, text: str, kind: str, send_after: str) -> str:
-        """kind: chat (free text), request (fixed template) or approved (from an approval card)."""
+    def queue_message(self, load_id: str, contact_id: str, text: str, kind: str, send_after: str, template: Optional[dict] = None) -> str:
+        """kind: chat (free text), request (fixed template), approved (from an approval card) or opener (asks them to reply, see window.py).
+
+        `template` says how to send the same words to someone who has not written for a day."""
         message_id = self.next_id("M")
         self.insert("messages", id=message_id, load_id=load_id, contact_id=contact_id, direction="out", text=text, status="queued",
-                    kind=kind, send_after=send_after, created_at=self.now())
+                    kind=kind, send_after=send_after, template=template, created_at=self.now())
         self.event(load_id, "message_queued", message_id=message_id, to=contact_id, text=text, message_kind=kind, send_after=send_after)
         return message_id

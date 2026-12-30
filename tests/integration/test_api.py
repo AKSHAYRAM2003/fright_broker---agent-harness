@@ -59,6 +59,14 @@ class Person:
     def patch(self, path, **body):
         return self.http.patch("/api" + path, json=body)
 
+    def hire(self, name, email):
+        """The owner adds a dispatcher, who chooses a password with the link and signs in."""
+        link = self.post("/team", name=name, email=email).json()["path"]
+        them = Person(self.service, email)
+        assert them.post("/password", token=link.partition("#")[2], password=PASSWORD).status_code == 200
+        assert them.post("/login", email=email, password=PASSWORD).status_code == 200
+        return them
+
     def get(self, path):
         r = self.http.get("/api" + path)
         assert r.status_code == 200, r.text
@@ -184,9 +192,7 @@ def test_after_a_rejection_the_agent_says_what_happens_next(asha):
 
 
 def test_every_decision_has_a_name_on_it(service, asha):
-    asha.post("/team", name="Dev", email="dev@example.com", password=PASSWORD)
-    dev = Person(service, "dev@example.com")
-    dev.post("/login", email="dev@example.com", password=PASSWORD)
+    dev = asha.hire("Dev", "dev@example.com")
     card = quoted(asha)
     dev.post(f"/approvals/{card['id']}/decision", approve=True)
     load = asha.get("/loads/L1")
@@ -243,8 +249,10 @@ PRIVATE = [("GET", "/desk"), ("GET", "/loads/L1"), ("GET", "/messages"), ("GET",
            ("POST", "/loads/L1/trip"), ("POST", "/loads/L1/stage"), ("POST", "/messages/M1/place"), ("POST", "/transporters"), ("PATCH", "/transporters/TR_1"), ("POST", "/notes"), ("DELETE", "/notes/N1"), ("POST", "/team"),
            ("DELETE", "/team/U1"), ("POST", "/simulate"), ("GET", "/safety"), ("POST", "/pause"), ("POST", "/resume"), ("GET", "/people"), ("DELETE", "/people/SH_1"),
            ("POST", "/loads/L1/receipt/accept"), ("POST", "/loads/L1/receipt/again"), ("POST", "/loads/L1/payments"), ("POST", "/loads/L1/payments/PAY1/remove"), ("POST", "/loads/L1/close"),
-           ("POST", "/loads/L1/practice-receipt"), ("GET", "/analytics")]
-OPEN = {("POST", "/signup"), ("POST", "/login"), ("POST", "/logout"), ("GET", "/health")}
+           ("POST", "/loads/L1/practice-receipt"), ("GET", "/analytics"),
+           ("GET", "/whatsapp"), ("POST", "/whatsapp"), ("PATCH", "/whatsapp"), ("POST", "/whatsapp/check"), ("DELETE", "/whatsapp"), ("POST", "/team/U1/link"),
+           ("POST", "/password/change"), ("POST", "/two-step/start"), ("POST", "/two-step/on"), ("POST", "/two-step/off")]
+OPEN = {("POST", "/password"), ("POST", "/password/forgot"), ("POST", "/confirm"), ("POST", "/demo"), ("POST", "/signup"), ("POST", "/login"), ("POST", "/logout"), ("GET", "/health"), ("GET", "/status")}
 
 
 def test_every_address_needs_sign_in(service, asha):
@@ -268,10 +276,9 @@ def test_one_broker_cannot_see_or_approve_anothers_load(service, asha):
 
 
 def test_only_the_owner_manages_people(service, asha):
-    asha.post("/team", name="Dev", email="dev@example.com", password=PASSWORD)
-    dev = Person(service, "dev@example.com")
+    dev = asha.hire("Dev", "dev@example.com")
     assert dev.post("/login", email="DEV@example.com ", password=PASSWORD).status_code == 200
-    assert dev.post("/team", name="X", email="x@example.com", password=PASSWORD).status_code == 403
+    assert dev.post("/team", name="X", email="x@example.com").status_code == 403
     me = dev.get("/me")
     assert me["role"] == "dispatcher" and asha.http.delete(f"/api/team/{me['id']}").status_code == 200
     assert dev.http.get("/api/desk").status_code == 401 and dev.post("/login", email="dev@example.com", password=PASSWORD).status_code == 401

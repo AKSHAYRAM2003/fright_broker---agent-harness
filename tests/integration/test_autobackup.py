@@ -199,9 +199,7 @@ def test_the_owner_sees_the_state_and_the_problems_but_a_dispatcher_does_not(ser
     state = p.get("/system")
     assert state["backup"]["last"] and not state["encrypted"] and "autobackup.py" in state["errors"][0]["what"] and state["problems"] == service.backups.problems() != []
     assert p.get("/desk")["system"] == state["problems"]
-    p.post("/team", name="Dev", email="dev@example.com", password="a-long-password")
-    dev = Person(service, "dev@example.com")
-    dev.post("/login", email="dev@example.com", password="a-long-password")
+    dev = p.hire("Dev", "dev@example.com")
     assert dev.http.get("/api/system").status_code == 403 and dev.get("/desk")["system"] == []
 
 

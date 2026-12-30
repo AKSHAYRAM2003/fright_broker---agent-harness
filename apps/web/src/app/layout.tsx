@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: "HappyFreight | Autonomous Freight Operations Harness",
   description:
-    "Autonomous AI agents for Indian freight corridors — ingesting WhatsApp voice notes, enforcing margin floors, and coordinating dispatches.",
+    "Autonomous AI agents for Indian freight corridors — reading WhatsApp messages, asking transporters for prices, and sending no price until the broker says yes.",
   keywords: [
     "Enterprise AI",
     "Agentic Workflows",
@@ -15,11 +15,11 @@ export const metadata: Metadata = {
     "Logistics Automation",
     "HappyFreight",
   ],
-  authors: [{ name: "HappyFreight Inc." }],
+  authors: [{ name: "HappyFreight" }],
   openGraph: {
     title: "HappyFreight | Autonomous Freight Operations Harness",
     description:
-      "Autonomous AI agents for Indian freight corridors — ingesting WhatsApp voice notes, enforcing margin floors, and coordinating dispatches.",
+      "Autonomous AI agents for Indian freight corridors — reading WhatsApp messages, asking transporters for prices, and sending no price until the broker says yes.",
     url: "/",
     siteName: "HappyFreight",
     images: [
@@ -60,16 +60,6 @@ export default function RootLayout({
       className="scroll-smooth antialiased"
     >
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
-          rel="stylesheet"
-        />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link
           rel="icon"

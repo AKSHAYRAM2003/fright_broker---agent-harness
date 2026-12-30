@@ -16,56 +16,56 @@ const FREIGHT_VERTICALS: FreightVertical[] = [
     title: "Full Truck Load (FTL)",
     caption: "32ft Multi-Axle · 16T to 25T Taurus",
     image: "/images/cdn/landing-sector-logistics.webp",
-    href: "#corridors",
+    href: "#platform",
   },
   {
     number: "02",
     title: "Heavy Industrial & Steel",
-    caption: "ODC Trailers · Jindal & Tata Belts",
+    caption: "ODC Trailers · Steel & Machinery",
     image: "/images/cdn/landing-sector-manufacturing.webp",
-    href: "#corridors",
+    href: "#platform",
   },
   {
     number: "03",
     title: "Port & Container Drayage",
     caption: "JNPT & Mundra · 20ft/40ft TEU",
     image: "/images/cdn/landing-sector-airlines.webp",
-    href: "#corridors",
+    href: "#platform",
   },
   {
     number: "04",
     title: "FMCG & Fast-Moving Retail",
     caption: "Peenya, Bhiwandi & Bilaspur Hubs",
     image: "/images/cdn/landing-sector-retail.webp",
-    href: "#corridors",
+    href: "#platform",
   },
   {
     number: "05",
     title: "Agri & Mandi Bulk",
     caption: "Seasonal Produce · Azadpur & Vashi APMC",
     image: "/images/cdn/landing-sector-utilities.webp",
-    href: "#corridors",
+    href: "#platform",
   },
   {
     number: "06",
     title: "Chemicals & Petrochemicals",
     caption: "Hazchem Tankers · Gujarat–MH Belt",
     image: "/images/cdn/landing-sector-finance.png",
-    href: "#corridors",
+    href: "#platform",
   },
   {
     number: "07",
     title: "Pharma & Cold Chain",
     caption: "Reefer Fleets · Hyd to Nhava Sheva",
     image: "/images/cdn/landing-sector-insurance.webp",
-    href: "#corridors",
+    href: "#platform",
   },
   {
     number: "08",
     title: "Automotive Logistics",
     caption: "Car Carriers · Gurgaon to Pune",
     image: "/images/cdn/landing-sector-telecom.png",
-    href: "#corridors",
+    href: "#platform",
   },
 ];
 
@@ -83,7 +83,7 @@ export const VerticalsSection: React.FC = () => {
             </div>
             <div className="max-w-[420px]">
               <p className="text-[15.5px] leading-[1.65] text-hr-ink-3">
-                From heavy industrial machinery on NH-48 to temperature-sensitive pharma and APMC mandis — HappyFright enforces corridor pricing, vehicle constraints, and toll transit standards.
+                From heavy industrial machinery on NH-48 to temperature-sensitive pharma and APMC mandis — HappyFreight asks your own transporters and checks that the truck fits the load.
               </p>
             </div>
           </div>

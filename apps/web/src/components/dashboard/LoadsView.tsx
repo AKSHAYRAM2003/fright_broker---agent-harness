@@ -124,7 +124,7 @@ export function LoadsView({
   onFind: (text: string) => void;
   onSelect: (id: string | null) => void;
   onChange: () => unknown;
-  onSimulate: () => void;
+  onSimulate?: () => void;
   onAddTransporter: () => void;
 }) {
   const [all, setAll] = useState(false);
@@ -168,9 +168,11 @@ export function LoadsView({
           <p>A load opens by itself when a shipper writes. First add the transporters you trust, so the agent has someone to ask for a price.</p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             <Button onClick={onAddTransporter}>Add a transporter</Button>
-            <Button kind="main" onClick={onSimulate}>
-              Send a test message
-            </Button>
+            {onSimulate && (
+              <Button kind="main" onClick={onSimulate}>
+                Send a test message
+              </Button>
+            )}
           </div>
         </Empty>
       ) : (

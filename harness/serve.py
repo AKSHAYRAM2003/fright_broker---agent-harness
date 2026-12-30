@@ -103,7 +103,7 @@ def main():
     a = p.parse_args()
     env = load_env()
     try:
-        channel, model = whatsapp.from_env(env), router_from_env(env)
+        channel, model = whatsapp.from_env(env), router_from_env(env, real_people=True)
     except ValueError as e:
         p.exit(2, f"{e}\n")
     try:

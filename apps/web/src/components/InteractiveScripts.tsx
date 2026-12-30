@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect } from "react";
+import { api } from "@/lib/api";
 
 export const InteractiveScripts: React.FC = () => {
   useEffect(() => {
@@ -136,7 +137,8 @@ export const InteractiveScripts: React.FC = () => {
       btnPlatform.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        activeMenu === "platform" ? closeMegaMenu() : openMegaPanel("platform");
+        if (activeMenu === "platform") closeMegaMenu();
+        else openMegaPanel("platform");
       });
     }
 
@@ -147,9 +149,8 @@ export const InteractiveScripts: React.FC = () => {
       btnSolutions.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        activeMenu === "solutions"
-          ? closeMegaMenu()
-          : openMegaPanel("solutions");
+        if (activeMenu === "solutions") closeMegaMenu();
+        else openMegaPanel("solutions");
       });
     }
 
@@ -176,7 +177,6 @@ export const InteractiveScripts: React.FC = () => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         closeMegaMenu();
-        closeModal();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -305,53 +305,9 @@ export const InteractiveScripts: React.FC = () => {
     }
 
     // ==========================================
-    // 4. NEWSROOM MODAL & TOAST
+    // 4. TOAST
     // ==========================================
-    const newsroomModal = document.getElementById("newsroom-modal");
-    const closeNewsroomBtn = document.getElementById("close-newsroom-modal");
-    const dismissModalBtn = document.getElementById("modal-dismiss-btn");
-    const modalViewCasesBtn = document.getElementById("modal-view-cases-btn");
     const toast = document.getElementById("hr-toast");
-
-    function openModal() {
-      if (newsroomModal) {
-        newsroomModal.classList.add("show");
-        newsroomModal.setAttribute("aria-hidden", "false");
-      }
-    }
-
-    function closeModal() {
-      if (newsroomModal) {
-        newsroomModal.classList.remove("show");
-        newsroomModal.setAttribute("aria-hidden", "true");
-      }
-    }
-
-    document
-      .querySelectorAll('a[href="#newsroom"], a[href*="seriesc"]')
-      .forEach((el) => {
-        el.addEventListener("click", (e) => {
-          e.preventDefault();
-          openModal();
-        });
-      });
-
-    if (closeNewsroomBtn)
-      closeNewsroomBtn.addEventListener("click", closeModal);
-    if (dismissModalBtn) dismissModalBtn.addEventListener("click", closeModal);
-    if (modalViewCasesBtn) {
-      modalViewCasesBtn.addEventListener("click", () => {
-        closeModal();
-        document
-          .getElementById("case-studies")
-          ?.scrollIntoView({ behavior: "smooth" });
-      });
-    }
-    if (newsroomModal) {
-      newsroomModal.addEventListener("click", (e) => {
-        if (e.target === newsroomModal) closeModal();
-      });
-    }
 
     function showToast(
       msg = "Thanks for your interest! Our team will reach out shortly.",
@@ -366,24 +322,25 @@ export const InteractiveScripts: React.FC = () => {
     }
 
     // ==========================================
-    // 5. INTERACTIVE EMAIL DEMO FORM
+    // 5. DEMO FORM
     // ==========================================
     const demoForms = document.querySelectorAll("form");
     demoForms.forEach((form) => {
       form.addEventListener("submit", (e) => {
         e.preventDefault();
-        const input = form.querySelector(
-          'input[type="email"]',
-        ) as HTMLInputElement | null;
-        const val = input ? input.value.trim() : "";
-        if (!val || !val.includes("@")) {
-          showToast("Please enter a valid work email.");
-          return;
-        }
-        showToast(
-          "Request received! An enterprise specialist will contact you.",
-        );
-        if (input) input.value = "";
+        const input = form.querySelector("input");
+        const button = form.querySelector("button");
+        if (!input || !button || button.disabled) return;
+        button.disabled = true;
+        api("/demo", { email: input.value.trim() })
+          .then(() => {
+            input.value = "";
+            showToast("Thank you! We have your request and will contact you.");
+          })
+          .catch((problem: Error) => showToast(problem.message))
+          .finally(() => {
+            button.disabled = false;
+          });
       });
     });
 

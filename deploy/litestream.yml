@@ -1,0 +1,24 @@
+# Copies the accounts and every broker's file, also of brokers who join later. The daily backups folder is left out.
+snapshot:
+  interval: 24h
+  retention: 72h # a deleted person's data is gone from the copies after this
+
+dbs:
+  - path: /app/data/accounts.db
+    replica:
+      type: s3
+      bucket: ${COPIES_BUCKET}
+      path: happyfreight/accounts.db
+      endpoint: ${COPIES_ENDPOINT}
+      region: ${COPIES_REGION}
+      force-path-style: true
+  - dir: /app/data/brokers
+    pattern: "*.db"
+    watch: true
+    replica:
+      type: s3
+      bucket: ${COPIES_BUCKET}
+      path: happyfreight/brokers
+      endpoint: ${COPIES_ENDPOINT}
+      region: ${COPIES_REGION}
+      force-path-style: true

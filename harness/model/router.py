@@ -65,8 +65,9 @@ class RoutedModel:
         raise ModelError(" ".join(failed), wasted=wasted)
 
 
-def router_from_env(env: Mapping[str, str]) -> RoutedModel:
-    """Uses every provider that has a key. Models of a provider without one are skipped and listed in `skipped`."""
+def router_from_env(env: Mapping[str, str], real_people: bool = False) -> RoutedModel:
+    """Uses every provider that has a key. Models of a provider without one are skipped and listed in `skipped`.
+    With `real_people`, so are those of providers that are only for tests."""
     if not any(env.get(p.key) for p in PROVIDERS.values()):
         raise ValueError(f"Set {' or '.join(p.key for p in PROVIDERS.values())} in .env (run: python -m harness.keys set <provider>).")
     skipped: dict[str, str] = {}
@@ -75,7 +76,9 @@ def router_from_env(env: Mapping[str, str]) -> RoutedModel:
         found = []
         for name in dict.fromkeys(n for s in settings for n in names(env, s)):
             provider, model = split(name)
-            if env.get(provider.key):
+            if real_people and provider.test_only:
+                skipped[name] = f"{name} is skipped: {provider.name} is only for made-up loads, and real WhatsApp is set up here."
+            elif env.get(provider.key):
                 found.append(GatewayModel(provider, env[provider.key], model))
             else:
                 skipped[name] = f"{name} is skipped: {provider.key} is not set."

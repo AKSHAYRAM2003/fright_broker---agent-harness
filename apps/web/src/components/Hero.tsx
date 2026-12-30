@@ -8,7 +8,7 @@ export const Hero: React.FC = () => {
       <section className="relative min-h-[100svh] overflow-hidden bg-hr-surface flex flex-col justify-center">
         <div className="h-full w-full overflow-hidden absolute inset-0 bg-hr-surface"></div>
         
-        {/* Responsive Video Background Container */}
+        {/* Background */}
         <div
           className="pointer-events-none absolute inset-0 z-[2] select-none overflow-hidden"
           aria-hidden="true"
@@ -38,29 +38,20 @@ export const Hero: React.FC = () => {
             />
           </picture>
 
-          {/* Autoplay Loop Video with object-cover on all viewports */}
+          {/* A light copy of hero.mp4 (143 MB, only on the owner's computer) */}
           <video
             poster="/images/redesign/hero-loop-poster.webp"
             muted
             loop
             playsInline
-            preload="metadata"
-            className="absolute inset-0 h-full w-full object-cover object-center"
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              objectPosition: "center",
-            }}
             autoPlay
+            preload="metadata"
+            className="absolute inset-0 h-full w-full object-cover object-center motion-reduce:hidden"
           >
-            <source
-              src="/videos/hero.mp4"
-              type="video/mp4"
-            />
+            <source src="/videos/hero-light.mp4" type="video/mp4" />
           </video>
         </div>
-        {/* Dark Overlay on Hero Video */}
+        {/* Dark overlay */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-[3]"
@@ -81,8 +72,8 @@ export const Hero: React.FC = () => {
                   style={{ color: "var(--hr-surface-2, #f7f6f4)" }}
                 >
                   Putting AI agents to work across India&apos;s freight corridors
-                  — ingesting chaotic WhatsApp voice notes, enforcing strict ₹2,500 margin floors,
-                  and automating load coordination that improves with every dispatch.
+                  — reading chaotic WhatsApp messages, asking transporters for prices, warning you
+                  when a margin is thin, and sending no price until you say yes.
                 </p>
                 <div id="hero-agent" className="mt-6 sm:mt-[30px] scroll-mt-32">
                   <form noValidate className="w-full max-w-[480px]">
@@ -93,6 +84,7 @@ export const Hero: React.FC = () => {
                       <input
                         id="hero-email"
                         type="text"
+                        autoComplete="email"
                         required
                         placeholder="Enter your WhatsApp number or email"
                         className="w-full min-w-0 flex-1 rounded-lg border border-white/25 bg-black/60 backdrop-blur-md px-5 py-[14px] font-body text-[14px] text-white placeholder:text-white/50 outline-none transition-colors focus:border-white/50 shadow-2xl sm:rounded-none sm:border-none sm:bg-transparent sm:px-6 sm:shadow-none"

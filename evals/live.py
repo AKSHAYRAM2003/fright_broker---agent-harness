@@ -79,7 +79,7 @@ def live_models(p, a, tokens_needed: int, readers_only: bool = False) -> dict[st
             p.exit(2, f"{e}\n")
         models[name or "readers"] = Meter(model, a.max_usd, tokens_needed * a.runs * 3)
         each = None if readers_only else price(name)
-        cost = f"about ${tokens_needed * a.runs * each * 1.3:.2f}" if each else "price unknown; check the gateway's price list"
+        cost = f"about ${tokens_needed * a.runs * each * 1.3:.2f}" if each is not None else "price unknown; check the gateway's price list"
         print(f"{name or 'image and voice readers'}: about {tokens_needed * a.runs:,} tokens, {cost}. Stops at ${a.max_usd:.2f} or {tokens_needed * a.runs * 3:,} tokens.")
         print("".join(f"  {why}\n" for why in model.skipped), end="")
     if not a.yes:

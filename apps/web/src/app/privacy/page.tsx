@@ -49,7 +49,7 @@ export default function PrivacyPage() {
       </header>
       <main className="mx-auto max-w-[42rem] px-5 pb-20 pt-8 text-[17px] leading-relaxed">
         <h1 className="text-[36px] font-extrabold leading-[1.05] tracking-[-0.04em] sm:text-[48px]">HappyFreight privacy policy</h1>
-        <p className="mt-3 text-soft">Effective 24 December 2026</p>
+        <p className="mt-3 text-soft">Effective 25 December 2026</p>
         <div className="mt-8 space-y-3">
           <p>HappyFreight helps freight brokers in India arrange trucks over WhatsApp. It is run by {OPERATOR} (“we”). This policy covers messages you exchange with a HappyFreight WhatsApp number.</p>
           <p>HappyFreight is currently in testing, with a small group of people who have agreed to take part.</p>
@@ -66,6 +66,7 @@ export default function PrivacyPage() {
               ["Messages", "the text, photos and voice notes you send us, our replies, and when they were sent."],
               ["Load details", "pickup and delivery places, dates, goods, weight, truck type, prices and bookings; for a booked load also the vehicle number, the driver's name, phone number and paper dates, the delivery receipt, and what was marked as paid."],
               ["Records of activity", "what the assistant did and what a person approved or rejected."],
+              ["Accounts and demo requests", "if you use our website: your name, business, and email or WhatsApp number. Passwords are stored only in a form that cannot be read back."],
             ]}
           />
           <p>Please do not send ID documents, bank details, passwords or other sensitive information.</p>
@@ -93,7 +94,7 @@ export default function PrivacyPage() {
 
         <Part title="How long we keep it">
           <p>
-            We do not delete information automatically yet. We keep it while it is needed for testing and for the bookings it relates to, or until you ask us to delete it. After we delete it, older backup copies still contain it until newer ones replace them. We may keep what the law requires us to
+            We do not delete information automatically yet. We keep it while it is needed for testing and for the bookings it relates to, or until you ask us to delete it. After we delete it, older backup copies still contain it until newer ones replace them; copies kept in another place are removed after about three days. We may keep what the law requires us to
             keep. The companies above keep information under their own policies.
           </p>
         </Part>
@@ -111,7 +112,7 @@ export default function PrivacyPage() {
           ) : (
             <NoAddress />
           )}
-          <p>You can stop using HappyFreight at any time by no longer messaging the number, or by blocking it in WhatsApp.</p>
+          <p>You can stop our messages at any time: reply STOP, or block the number in WhatsApp.</p>
         </Part>
 
         <Part title="Children">

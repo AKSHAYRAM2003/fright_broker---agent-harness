@@ -4,15 +4,17 @@ from typing import Optional
 
 from pydantic import Field
 
+from ..channels import templates
 from ..domain.compliance import VEHICLE_CAPACITY_LIMITS_TONNES
 from ..domain.financial import FinancialGuardrail
 from ..domain.schemas import LoadStatus, Quote, VehicleCategory
-from ..domain.sourcing import RFQAgent, VEHICLE_DISPLAY_NAMES, rate_request_text
+from ..domain.sourcing import RFQAgent, VEHICLE_DISPLAY_NAMES
 from ..domain.stages import AFTER, BEFORE_SOURCING, IN_PROGRESS, OPEN, SOURCING, move
-from ..memory.directory import as_transporter, serves_lane
+from ..memory.directory import serves_lane
 from ..memory.trips import for_model
 from ..policy.limits import IST
 from ..memory.history import route_prices, transporter_record
+from ..runtime.window import had_not_seen
 from ..sensors.leaks import outbound_problems
 from ..sensors.numbers import money_amounts, redact_phones
 from ..sensors.proof import about_payment
@@ -92,10 +94,12 @@ def send_automatic(ctx: Context, contact_id: str, text: str) -> dict:
     return queue_automatic(ctx, contact_id, text, "chat")
 
 
-def queue_automatic(ctx: Context, contact_id: str, text: str, kind: str) -> dict:
+def queue_automatic(ctx: Context, contact_id: str, text: str, kind: str, template: Optional[dict] = None) -> dict:
+    if ctx.store.contact(contact_id)["opted_out"]:
+        raise ToolError(f"{contact_id} asked not to be contacted on WhatsApp. The broker knows; do not write to them.")
     now = ctx.store.clock()
     at = ctx.limits.send_time(now)
-    message_id = ctx.store.queue_message(ctx.load_id, contact_id, text, kind, at.isoformat(timespec="seconds"))
+    message_id = ctx.store.queue_message(ctx.load_id, contact_id, text, kind, at.isoformat(timespec="seconds"), template)
     return {"message_id": message_id, "status": "sending now" if at == now else "it is night; will be sent at 8am IST"}
 
 
@@ -194,7 +198,7 @@ def find_transporters(ctx: Context, a: NoArgs):
     if not load["origin"] or not load["destination"]:
         raise ToolError("Record the origin and destination first.")
     asked = ctx.store.asked_transporters(ctx.load_id)
-    rows = ctx.store.rows("SELECT * FROM contacts WHERE kind='transporter' AND verified=1 ORDER BY reliability DESC")
+    rows = ctx.store.rows("SELECT * FROM contacts WHERE kind='transporter' AND verified=1 AND opted_out=0 ORDER BY reliability DESC")
     found = [{"id": t["id"], "name": t["business_name"], "reliability": t["reliability"] or "not rated yet", "serves_this_lane": serves_lane(t["lanes"], load["origin"], load["destination"]),
               "already_asked": t["id"] in asked, "past": transporter_record(ctx.store, t["id"], ctx.load_id)} for t in rows]
     found.sort(key=lambda t: not t["serves_this_lane"])
@@ -250,9 +254,13 @@ def send_rate_request(ctx: Context, a: Transporters):
     bad = [t for t, c in contacts.items() if not c or c["kind"] != "transporter" or not c["verified"]]
     if bad:
         raise ToolError(f"Not verified transporters in the broker's directory: {', '.join(bad)}.")
-    sent = [queue_automatic(ctx, t, rate_request_text(
-        as_transporter(c), load["origin"], load["destination"], VehicleCategory(load["vehicle"]), load["material"] or "to be confirmed",
-        load["weight_tonnes"], load["pickup"] or "to be confirmed"), "request") | {"transporter_id": t} for t, c in contacts.items()]
+    if stopped := [t for t, c in contacts.items() if c["opted_out"]]:
+        raise ToolError(f"{', '.join(stopped)} asked not to be contacted on WhatsApp. Leave them out.")
+    sent = []
+    for t, c in contacts.items():
+        params = templates.values(c["contact_name"], c["business_name"], load["origin"], load["destination"], VEHICLE_DISPLAY_NAMES[VehicleCategory(load["vehicle"])],
+                                  load["material"] or "to be confirmed", load["weight_tonnes"], load["pickup"] or "to be confirmed")
+        sent.append(queue_automatic(ctx, t, templates.render(templates.RATE_REQUEST, params), "request", {"name": templates.RATE_REQUEST, "params": params}) | {"transporter_id": t})
     if sent and load["status"] in BEFORE_SOURCING:
         if load["status"] == LoadStatus.INQUIRY_INCOMPLETE.value:
             move(ctx.store, ctx.load_id, LoadStatus.INQUIRY_RECEIVED)
@@ -452,6 +460,8 @@ def propose_booking(ctx: Context, a: Book) -> Proposal:
     warnings.append("Vehicle papers have not been checked.")
     if load["rate_basis"].startswith("quoted by you"):
         reply = ctx.store.last_inbound(ctx.load_id, load["shipper_id"])
+        if had_not_seen(ctx.store, reply, load["shipper_id"]):
+            raise ToolError("The shipper had not seen your price when they last wrote, so they have not accepted it. Wait for their answer.")
         warnings.append(f"Check the shipper accepted your price. Their last message: “{reply['text']}”")
     tolls = {None: "", 0: " (tolls extra)", 1: " (tolls included)"}[q["tolls_included"]]
     extra = f" + {rupees(q['charges'])} loading charges" if q["charges"] else ""

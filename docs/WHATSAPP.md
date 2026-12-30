@@ -1,10 +1,31 @@
-# Real WhatsApp, for testing
+# Real WhatsApp
 
-Runs the agent on a real WhatsApp Business number, **only with phone numbers you list**. You approve in the terminal. Use it with your own phones and colleagues, not customers: the safety work for real customer data is phase 3A.
+**Status:** tested against a stand-in for Meta's servers. No real message has arrived yet.
 
-**Status:** tested against a stand-in for Meta's servers. Not yet tried with a real Meta account.
+There are two ways. Use the dashboard. The test program below it is older and approves in the terminal.
 
-## Set up
+## On the dashboard
+
+Whoever runs the service, once:
+
+1. Create an app with WhatsApp in [Meta for Developers](https://developers.facebook.com/apps).
+2. Put `WHATSAPP_APP_SECRET` (App settings → Basic), `WHATSAPP_VERIFY_TOKEN` (long random text you make up) and `DATA_KEY` in `.env`, and restart.
+3. In Meta's webhook settings enter `https://<your address>/webhooks/whatsapp` and the verify token. Subscribe to **messages**.
+
+Each broker's owner:
+
+1. Close the test loads.
+2. Under **Team & Rules → WhatsApp**, enter the number ID, the account ID and a system user token from Meta. Paste them only there, never in a chat.
+3. To try it safely, list your own phones, so nobody else can be reached.
+4. Meta reviews two templates. Until both are approved, only people who wrote in the last 24 hours can be reached. **Check again** asks Meta.
+
+The rules for templates, STOP and connecting are in [Specs](SPECS.md), section 13.
+
+## The test program
+
+Runs the agent **only with phone numbers you list**. Use it with your own phones and colleagues, not customers.
+
+### Set up
 
 1. In [Meta for Developers](https://developers.facebook.com/apps), create an app with WhatsApp. Meta gives a free test number.
 2. Put these in `.env`. Never paste them in chat.
@@ -25,7 +46,7 @@ uv run python -m harness.serve
 
 4. It listens on this computer only, at port 8088. Use an https tunnel to that port, and enter `https://<tunnel>/webhooks/whatsapp` and your verify token in Meta's webhook settings. Subscribe to **messages**.
 
-## Try a load
+### Try a load
 
 1. Add a transporter **before** they first write. An unknown number is treated as a shipper:
    `transporter +919800000000 BLR-BHW Test Carriers`
@@ -52,7 +73,7 @@ Changed on purpose:
 - wacrm uses API version 21, which expires in January 2027. We use version 26.
 - Each message carries our own ID, which Meta returns in delivery reports. That settles "was it sent?" after a crash or timeout.
 
-**Worth borrowing later:** its shared inbox and contact screens as design references for phase 2B, and template management for phase 3B.
+**Worth borrowing later:** its shared inbox and contact screens as design references for phase 2B.
 
 ## Stop, delete, back up
 
@@ -60,7 +81,8 @@ Type `pause` to stop all sending and the AI, and `resume-all` to carry on. `dele
 
 ## Not done
 
-- **Message templates.** Needed to contact someone who has not written in 24 hours, which is normal for rate requests. Templates need Meta's approval.
+- Messages the broker sends by hand from their own phone on the same number.
+- A connection button from Meta, which needs their approval as a Tech Provider.
 - PDFs, videos and stickers. The agent is told one arrived but cannot open it.
 - Senders who hide their phone number.
-- Real customer data: needs phases 2C and 3A first.
+- Real customers: see the [production plan](PRODUCTION_PLAN.md).

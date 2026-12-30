@@ -4,9 +4,7 @@ from tests.integration.test_api import PASSWORD, Person, asha, quoted, service  
 
 
 def dispatcher(service, asha):
-    asha.post("/team", name="Dev", email="dev@example.com", password=PASSWORD)
-    dev = Person(service, "dev@example.com")
-    dev.post("/login", email="dev@example.com", password=PASSWORD)
+    dev = asha.hire("Dev", "dev@example.com")
     return dev
 
 

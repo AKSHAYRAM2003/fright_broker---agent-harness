@@ -18,7 +18,7 @@ from ..tools.freight import TOOLS, snapshot
 from ..tools.payment import PAYMENT_TOOLS
 from ..tools.registry import ToolRegistry
 from ..tools.trip import TRIP_TOOLS
-from . import delivery, trips
+from . import delivery, trips, window
 from .context import fit
 from .instructions import instructions
 from .media import NAMES, read_waiting
@@ -57,12 +57,14 @@ class Harness:
             s.event(load_id, "message_received", message_id=message_id, sender=contact["id"], text=text, media=media and media.kind)
             if media:
                 s.insert("media", message_id=message_id, load_id=load_id, kind=media.kind, mime=media.mime, content=media.content, remote_id=media.remote_id, caption=text)
+            released = window.replied(s, contact["id"], message_id, text)
             if load_id is None:
                 s.alert(None, "unmatched_message", self._unmatched(message_id))
                 return None
             approvals.expire_stale(s, self.registry, load_id)
             if not media:
-                s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(text), **for_model(typed(text))})
+                note = {"note": f"Your {', '.join(released)} could reach them only now, so this message is not an answer to that."} if released else {}
+                s.wake(load_id, "message", {"message_id": message_id, "from": contact["id"], "sender_type": contact["kind"], "message_text": redact_phones(text), **for_model(typed(text)), **note})
             return load_id
 
     def _unmatched(self, message_id: str) -> str:
@@ -128,7 +130,8 @@ class Harness:
             move(self.store, load_id, LoadStatus.CANCELLED)
             approvals.close_all(self.store, load_id, "the load was cancelled")
             self.store.stop_waiting(load_id)
-            self.store.db.execute("UPDATE messages SET status='cancelled' WHERE load_id=? AND direction='out' AND status='queued'", (load_id,))
+            self.store.db.execute("UPDATE messages SET status='cancelled' WHERE load_id=? AND direction='out' AND status IN ('queued','waiting')", (load_id,))
+            self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind='waiting_reply'", (load_id,))
             self.store.update("loads", "id", load_id, held="Cancelled by the broker.")
             self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND status='open'", (load_id,))
             self.store.event(load_id, "load_cancelled", note=note)
@@ -374,7 +377,7 @@ class Harness:
     def _flush(self):
         if not self.worker:
             return
-        s = self.store
+        s, held = self.store, False
         for m in s.rows("SELECT * FROM messages WHERE direction='out' AND status='queued' AND send_after<=? ORDER BY seq", s.now()):
             now = self.clock()
             if m["kind"] != "approved" and (due := self.limits.send_time(now)) > now:  # held back until night fell
@@ -384,8 +387,21 @@ class Harness:
             if not s.db.execute(f"UPDATE messages SET status='sending' WHERE id=? AND status='queued' AND {stops.NOT_PAUSED}", (m["id"],)).rowcount:
                 continue
             try:
-                self._check_window(m["contact_id"])
-                sent_as = self.channel.send(s.contact(m["contact_id"])["phone"], m["text"], m["id"])
+                contact = s.contact(m["contact_id"])
+                if contact["opted_out"]:
+                    raise ChannelError("They asked not to be contacted on WhatsApp. Please call them.")
+                day = getattr(self.channel, "reply_window", None)
+                if not day or window.is_open(s, contact["id"], day):
+                    sent_as = self.channel.send(contact["phone"], m["text"], m["id"])
+                elif not getattr(self.channel, "templates", False):
+                    raise ChannelError(window.CLOSED)
+                elif m["template"]:
+                    sent_as = self.channel.send_template(contact["phone"], m["template"]["name"], m["template"]["params"], m["id"])
+                else:
+                    with s.tx():
+                        window.hold(s, m, self.channel.business, self.limits)
+                    held = True
+                    continue
             except MaybeSent as e:
                 with s.tx():
                     self._unsure(m, str(e))
@@ -393,11 +409,15 @@ class Harness:
             except ChannelError as e:
                 with s.tx():
                     s.update("messages", "id", m["id"], status="failed")
+                    if m["kind"] == "opener":
+                        window.not_asked(s, m)
                     s.alert(m["load_id"], "send_failed", f"Message {m['id']} to {m['contact_id']} was not delivered: {e}")
                 continue
             with s.tx():
                 s.update("messages", "id", m["id"], status="sent", external_id=sent_as)
                 s.event(m["load_id"], "message_sent", message_id=m["id"])
+        if held:
+            self._flush()  # the request to reply, which was just written
 
     def _recover_sends(self):
         s = self.store
@@ -408,10 +428,3 @@ class Harness:
     def _unsure(self, m: dict, why: str):
         self.store.update("messages", "id", m["id"], status="unknown")
         self.store.alert(m["load_id"], "send_unknown", f"{why} Message {m['id']} to {m['contact_id']} may not have gone out. Check WhatsApp before sending it again.")
-
-    def _check_window(self, contact_id: str):
-        """WhatsApp takes free text only for a day after the person last wrote."""
-        window = getattr(self.channel, "reply_window", None)
-        last = window and self.store.row("SELECT created_at FROM messages WHERE contact_id=? AND direction='in' ORDER BY seq DESC LIMIT 1", contact_id)
-        if window and (not last or self.clock() - datetime.fromisoformat(last["created_at"]) >= window):
-            raise ChannelError("They have not written in the last 24 hours, so WhatsApp only allows an approved template. Ask them to message you first.")

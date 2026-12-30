@@ -62,26 +62,26 @@ export const DesktopMegaMenu: React.FC = () => {
                   </span>
                 </a>
                 <p className="mt-1.5 font-body text-[12.5px] normal-case leading-snug tracking-normal text-hr-ink-4">
-                  Multilingual WhatsApp voice parser
+                  Messages, photos and voice notes
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   <a
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    Kannada &amp; Hindi ASR
+                    Hindi &amp; Kannada
                   </a>
                   <a
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    Audio Ingestion
+                    Voice Notes
                   </a>
                   <a
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    NER Rate Parser
+                    Prices &amp; Weights
                   </a>
                 </div>
               </div>
@@ -114,13 +114,13 @@ export const DesktopMegaMenu: React.FC = () => {
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    Rate Benchmark FSM
+                    Past Lane Prices
                   </a>
                   <a
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    Anti-Hallucination
+                    Numbers Checked
                   </a>
                 </div>
               </div>
@@ -140,38 +140,38 @@ export const DesktopMegaMenu: React.FC = () => {
                   </span>
                 </a>
                 <p className="mt-1.5 font-body text-[12.5px] normal-case leading-snug tracking-normal text-hr-ink-4">
-                  Live transport telemetry
+                  Trucks, drivers and papers
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   <a
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    VAHAN RC Registry
+                    Truck Papers
                   </a>
                   <a
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    FASTag Geofence
+                    Trip Reminders
                   </a>
                   <a
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    Photo Bilty OCR
+                    Photo of the Bilty
                   </a>
                 </div>
               </div>
 
-              {/* Pillar 4: HITL Action Queue */}
+              {/* Pillar 4: Your Approvals */}
               <div>
                 <a
                   className="group flex w-full items-center gap-2 no-underline"
                   href="#platform"
                 >
                   <span className="relative font-body text-[15px] normal-case tracking-[0.01em] text-hr-ink-strong">
-                    HITL Action Queue
+                    Your Approvals
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute -bottom-1 left-0 h-px w-full origin-right scale-x-0 bg-current transition-transform duration-300 ease-[cubic-bezier(0.33,0,0.15,1)] group-hover:origin-left group-hover:scale-x-100"
@@ -179,7 +179,7 @@ export const DesktopMegaMenu: React.FC = () => {
                   </span>
                 </a>
                 <p className="mt-1.5 font-body text-[12.5px] normal-case leading-snug tracking-normal text-hr-ink-4">
-                  Broker exception approvals
+                  Nothing about money without you
                 </p>
                 <div className="mt-2.5 flex flex-wrap gap-1.5">
                   <a
@@ -192,7 +192,7 @@ export const DesktopMegaMenu: React.FC = () => {
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
                     href="#platform"
                   >
-                    WhatsApp Bot UI
+                    WhatsApp Messages
                   </a>
                   <a
                     className="hr-chip-draw relative border border-hr-line px-2.5 py-1 font-body text-[11.5px] normal-case tracking-normal text-hr-ink-2 no-underline transition-colors hover:text-hr-ink-strong"
@@ -209,10 +209,10 @@ export const DesktopMegaMenu: React.FC = () => {
               <div>
                 <a
                   className="group flex w-full items-center gap-2 no-underline"
-                  href="#platform"
+                  href="/privacy"
                 >
                   <span className="relative font-body text-[15px] normal-case tracking-[0.01em] text-hr-ink-strong">
-                    Corridor SLA &amp; Safety
+                    How your data is kept
                     <span
                       aria-hidden="true"
                       className="pointer-events-none absolute -bottom-1 left-0 h-px w-full origin-right scale-x-0 bg-current transition-transform duration-300 ease-[cubic-bezier(0.33,0,0.15,1)] group-hover:origin-left group-hover:scale-x-100"
@@ -227,24 +227,6 @@ export const DesktopMegaMenu: React.FC = () => {
                 </a>
               </div>
               <div>
-                <a
-                  className="group flex w-full items-center gap-2 no-underline"
-                  href="#platform"
-                >
-                  <span className="relative font-body text-[15px] normal-case tracking-[0.01em] text-hr-ink-strong">
-                    Broker API &amp; Webhooks
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -bottom-1 left-0 h-px w-full origin-right scale-x-0 bg-current transition-transform duration-300 ease-[cubic-bezier(0.33,0,0.15,1)] group-hover:origin-left group-hover:scale-x-100"
-                    />
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="ml-auto shrink-0 text-hr-ink-strong transition-[transform,color] duration-300 group-hover:translate-x-0.5 group-hover:text-hr-ink-strong"
-                  >
-                    →
-                  </span>
-                </a>
               </div>
             </div>
           </div>
@@ -300,9 +282,9 @@ export const DesktopMegaMenu: React.FC = () => {
                 {[
                   { name: "RFQ Voice Quoting", href: "#case-studies" },
                   { name: "Truck Sourcing & Bids", href: "#case-studies" },
-                  { name: "Driver Mamool & Advances", href: "#case-studies" },
-                  { name: "FASTag Transit Tracking", href: "#case-studies" },
-                  { name: "POD & Bilty Settlement", href: "#case-studies" },
+                  { name: "Advances & Payments", href: "#case-studies" },
+                  { name: "Trip Follow-up", href: "#case-studies" },
+                  { name: "Proof of Delivery", href: "#case-studies" },
                 ].map((item) => (
                   <a
                     key={item.name}
@@ -339,7 +321,7 @@ export const DesktopMegaMenu: React.FC = () => {
                 />
               </div>
               <p className="mt-2.5 text-[12.5px] normal-case leading-relaxed tracking-normal text-hr-ink-3">
-                Autonomous back-office agents deployed directly into WhatsApp to source trucks, enforce ₹2,500 profit floors, and eliminate freight broker margin leaks across high-volume corridors.
+                An agent in your WhatsApp that asks transporters for prices, compares them and follows the trip. You approve every price.
               </p>
             </div>
           </a>

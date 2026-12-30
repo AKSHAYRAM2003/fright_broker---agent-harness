@@ -26,7 +26,7 @@ SCHEMA = "CREATE TABLE IF NOT EXISTS vault(id INTEGER PRIMARY KEY CHECK(id=1), p
 TEXT, BYTES = "hf1:", b"hf1:"
 PROOF = "HappyFreight"
 SEALED = {
-    "contacts": ("phone", "business_name", "contact_name"), "loads": ("held",), "messages": ("text", "external_id"), "media": ("content", "caption", "readings"),
+    "contacts": ("phone", "business_name", "contact_name"), "loads": ("held",), "messages": ("text", "external_id", "template"), "media": ("content", "caption", "readings"),
     "approvals": ("args", "facts", "warnings", "note"), "trips": ("terms",), "trip_facts": ("value",), "wakeups": ("data",), "transcript": ("message",),
     "alerts": ("reason",), "events": ("data",), "inbox": ("raw",), "notes": ("text",), "proofs": ("problems", "note"), "damage_notes": ("note",),
     "payments": ("note", "removed_why"),

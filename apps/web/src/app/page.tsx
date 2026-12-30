@@ -1,14 +1,10 @@
-import React from "react";
 import { Header } from "@/components/Header";
 import { Hero } from "@/components/Hero";
-import { LogoWall } from "@/components/LogoWall";
 import { StatementSection } from "@/components/StatementSection";
 import { CaseStudies } from "@/components/CaseStudies";
 import { PlatformDiagram } from "@/components/PlatformDiagram";
 import { VerticalsSection } from "@/components/VerticalsSection";
-import { SuperintelligenceSection } from "@/components/SuperintelligenceSection";
 import { PlatformDeepDive } from "@/components/PlatformDeepDive";
-import { CareersSection } from "@/components/CareersSection";
 import { CtaSection } from "@/components/CtaSection";
 import { Footer } from "@/components/Footer";
 import { ModalsAndToast } from "@/components/ModalsAndToast";
@@ -28,9 +24,6 @@ export default function Home() {
         {/* Section 0: Hero */}
         <Hero />
 
-        {/* Section 1: Logo Wall */}
-        {/* <LogoWall /> */}
-
         {/* Section 2: Statement */}
         <StatementSection />
 
@@ -43,23 +36,17 @@ export default function Home() {
         {/* Section 5: Verticals */}
         <VerticalsSection />
 
-        {/* Section 6: Enterprise Superintelligence */}
-        {/* <SuperintelligenceSection /> */}
-
         {/* Section 7: Platform Deep Dive */}
         <PlatformDeepDive />
-
-        {/* Section 8: Careers */}
-        {/* <CareersSection /> */}
 
         {/* Section 9: Call to Action */}
         <CtaSection />
       </main>
 
-      {/* Enterprise Footer */}
+      {/* Footer */}
       <Footer />
 
-      {/* Floating Toast & Newsroom Modal */}
+      {/* Small message at the bottom */}
       <ModalsAndToast />
 
       {/* Interactive Scripts Controller */}

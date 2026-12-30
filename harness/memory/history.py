@@ -19,6 +19,6 @@ def route_prices(store, load: dict) -> Optional[dict]:
 def transporter_record(store, transporter_id: str, load_id: str) -> dict:
     """How this transporter behaved on earlier loads."""
     count = lambda sql: store.row(f"SELECT COUNT(DISTINCT load_id) AS n FROM {sql} AND load_id!=?", transporter_id, load_id)["n"]
-    return {"asked": count("messages WHERE contact_id=? AND direction='out' AND status NOT IN ('cancelled','failed')"),
+    return {"asked": count("messages WHERE contact_id=? AND direction='out' AND kind!='opener' AND status NOT IN ('cancelled','failed')"),
             "replied": count("messages WHERE contact_id=? AND direction='in' AND load_id IS NOT NULL"),
             "quoted": count("quotes WHERE transporter_id=?"), "booked": count("quotes WHERE status='booked' AND transporter_id=?")}

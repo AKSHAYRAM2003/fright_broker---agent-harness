@@ -22,6 +22,7 @@ class Provider:
     extra: Optional[dict] = None  # sent with every request
     only_standard_fields: bool = False  # it refuses message fields that OpenAI does not define
     account_url: Optional[str] = None  # free check that a key works
+    test_only: bool = False  # nobody promises that messages are not kept or trained on, so never for real people
     price: Callable[[str], Optional[float]] = lambda model: None  # input dollars per token, from its public list
 
 
@@ -48,6 +49,9 @@ PROVIDERS = {p.name: p for p in (
     # Data rules are account settings there: turn on "no training", and zero retention if your plan has it.
     Provider("experiential", "https://api.experientiallabs.ai/v1", "EXPERIENTIAL_API_KEY", "xpl_", only_standard_fields=True,
              account_url="https://api.experientiallabs.ai/api/v1/key", price=_experiential_price),
+    # FreeLLMAPI, a program on this computer that passes requests on to many free services, each with its own rules about data.
+    Provider("freellm", "http://127.0.0.1:3002/v1", "FREELLM_API_KEY", "freellmapi-", only_standard_fields=True, test_only=True,
+             account_url="http://127.0.0.1:3002/v1/models", price=lambda model: 0.0),
 )}
 
 

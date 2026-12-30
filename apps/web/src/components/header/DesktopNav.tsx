@@ -3,7 +3,7 @@ import React from "react";
 /**
  * Desktop Navigation Bar Links
  * Displays dropdown triggers for Harness and Corridors,
- * direct navigation links (Brokers, Benchmarks, Live Fleet),
+ * direct navigation links (Brokers, How it works, Freight types),
  * and the primary "Login" CTA.
  */
 export const DesktopNav: React.FC = () => {
@@ -76,7 +76,7 @@ export const DesktopNav: React.FC = () => {
           </svg>
         </button>
 
-        {/* Brokers (Customer Stories) Link */}
+        {/* Brokers */}
         <a
           className="group inline-flex items-center px-3.5 uppercase no-underline transition-colors hover:text-hr-ink-strong"
           href="#case-studies"
@@ -90,13 +90,13 @@ export const DesktopNav: React.FC = () => {
           </span>
         </a>
 
-        {/* Benchmarks (Superintelligence / Safety) Link */}
+        {/* How it works */}
         <a
           className="group inline-flex items-center px-3.5 uppercase no-underline transition-colors hover:text-hr-ink-strong"
           href="#platform"
         >
           <span className="relative">
-            Benchmarks
+            How it works
             <span
               aria-hidden="true"
               className="pointer-events-none absolute -bottom-1 left-0 h-px w-full origin-right scale-x-0 bg-current transition-transform duration-300 ease-[cubic-bezier(0.33,0,0.15,1)] group-hover:origin-left group-hover:scale-x-100"
@@ -104,13 +104,13 @@ export const DesktopNav: React.FC = () => {
           </span>
         </a>
 
-        {/* Live Fleet (Dispatch Operations) Link */}
+        {/* Freight types */}
         <a
           className="group inline-flex items-center px-3.5 uppercase no-underline transition-colors hover:text-hr-ink-strong"
-          href="#careers"
+          href="#verticals"
         >
           <span className="relative">
-            Live Fleet
+            Freight types
             <span
               aria-hidden="true"
               className="pointer-events-none absolute -bottom-1 left-0 h-px w-full origin-right scale-x-0 bg-current transition-transform duration-300 ease-[cubic-bezier(0.33,0,0.15,1)] group-hover:origin-left group-hover:scale-x-100"

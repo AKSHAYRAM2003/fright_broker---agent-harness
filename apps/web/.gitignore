@@ -48,3 +48,8 @@ next-env.d.ts
 
 # Large media files (>100MB exceeds GitHub limits)
 /public/videos/*.mp4
+!/public/videos/hero-light.mp4
+
+# Browser tests
+/test-results/
+/playwright-report/

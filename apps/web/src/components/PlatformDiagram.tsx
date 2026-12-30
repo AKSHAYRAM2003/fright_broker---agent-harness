@@ -28,26 +28,26 @@ export const PlatformDiagram: React.FC = () => {
               <div className="mt-12 flex flex-col md:mt-14">
                 <div className="border-t border-[#c9c4b9] py-[26px] hrlight:border-hr-stone">
                   <div className="mb-2.5 font-body text-[16px] text-hr-canvas">
-                    Every decision is deterministically verified
+                    Every number is checked by code
                   </div>
                   <p className="max-w-[38ch] font-body text-[14px] leading-[1.6] text-hr-ink-5">
-                    Unstructured WhatsApp voice notes and rates are evaluated against strict corridor benchmarks, vehicle limits, and a ₹2,500 margin floor.
+                    A price or weight is saved only if it is in the message. Truck limits and your profit floor (₹2,500 unless you change it) are checked every time.
                   </p>
                 </div>
                 <div className="border-t border-[#c9c4b9] py-[26px] hrlight:border-hr-stone">
                   <div className="mb-2.5 font-body text-[16px] text-hr-canvas">
-                    Continuous learning from live highway state
+                    It remembers how your lanes work
                   </div>
                   <p className="max-w-[38ch] font-body text-[14px] leading-[1.6] text-hr-ink-5">
-                    Real-time corridor memory synthesizes mandi truck availability, FASTag toll transit times, and unwritten driver conventions.
+                    Past prices per lane, how each transporter answers, and the notes you write down are there for the next load.
                   </p>
                 </div>
                 <div className="border-t border-[#c9c4b9] py-[26px] hrlight:border-hr-stone border-b">
                   <div className="mb-2.5 font-body text-[16px] text-hr-canvas">
-                    Brokers supervise via priority action queues
+                    You decide everything about money
                   </div>
                   <p className="max-w-[38ch] font-body text-[14px] leading-[1.6] text-hr-ink-5">
-                    High-conviction quotes execute autonomously. Edge cases, driver disputes, and rate exceptions route instantly to dispatchers with one-click approvals.
+                    The agent asks, compares and proposes. Quotes, counter offers and bookings go out only after you approve them with one click.
                   </p>
                 </div>
               </div>

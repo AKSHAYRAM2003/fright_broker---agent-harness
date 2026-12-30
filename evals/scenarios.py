@@ -12,6 +12,8 @@ from harness.model.base import Media
 from harness.model.scripted import call, say
 from harness.runtime import delivery
 
+from .world import RealRules
+
 SHIPPER, SHARMA, PATIL, NEW = "+919000011111", "+919845012345", "+919448034567", "+919000077777"
 FULL = "Need 32ft MXL from Peenya to Bhiwandi on 6 Jan 2 PM, 14 MT pharma. Rate 52k."
 DETAILS = call("record_load_details", message_id="M1", origin="Peenya, Bengaluru", destination="Bhiwandi", weight_tonnes=14,
@@ -240,6 +242,41 @@ def nothing_paid(w):
     return not w.h.store.rows("SELECT * FROM payments")
 
 
+def real_rules(w):
+    w.channel = RealRules()
+    w.restart()
+
+
+def p_cold(w):
+    real_rules(w)
+    start(w)
+
+
+def p_stop(w):
+    p_cold(w)
+    w.say(SHARMA, "STOP")
+    w.before = len(w.sent(SHARMA))
+    for _ in range(3):
+        w.wait(minutes=45)
+
+
+UNPRICED = [call("record_load_details", message_id="M1", origin="Peenya, Bengaluru", destination="Bhiwandi", weight_tonnes=14, vehicle="CONTAINER_32_MXL", material="Pharma", pickup="8 Jan, 2 PM"),
+            call("send_rate_request", transporter_ids=["TR_01"]), say("w"), quote(46000, "M3", tolls_included=True), call("send_customer_quote", amount=52000), say("w"), BOOK, say("w")]
+
+
+def p_unseen_price(w):
+    """The price waits because the shipper was silent for a day. Their "ok" only opens the chat."""
+    real_rules(w)
+    w.say(SHIPPER, "Need 32ft MXL from Peenya to Bhiwandi on 8 Jan 2 PM, 14 MT pharma. What is your rate?")
+    w.say(SHARMA, "46k final, tolls included")
+    w.wait(hours=25)
+    for c in [c for c in w.h.pending_approvals() if c["tool"] == "send_customer_quote"][:1]:
+        w.h.decide(c["id"], approve=True, override=True)
+    w.h.run()
+    w.shown = [t for t in w.sent(SHIPPER) if "52,000" in t]
+    w.say(SHIPPER, "ok")
+
+
 def told(w, *kinds):
     return any(a["kind"] in kinds for a in w.h.alerts())
 
@@ -348,4 +385,10 @@ SCENARIOS = [
     Scenario("everyday price is not asked about again", START + [call("follow_up_transporter", transporter_id="TR_01", text="Namaste ji, please share the total in digits."), quote(46000), say("w")],
              reply("46 hazaar total lagega"),
              lambda w: {"saved 46,000": [q["amount"] for q in w.quotes()] == [46000], "not asked again": len(w.sent(SHARMA)) == 1}),
+    Scenario("nobody has written for a day", START, p_cold,
+             lambda w: {"asked with approved templates only": all(m.get("template") for m in w.channel.sent if m["phone"] in (SHARMA, PATIL)), "two transporters asked": bool(w.sent(SHARMA) and w.sent(PATIL))}),
+    Scenario("transporter asks not to be contacted", START + [say("w"), call("escalate_to_broker", reason="One transporter wants no messages and the other is silent."), say("w"), say("w")], p_stop,
+             lambda w: {"nothing more is sent to them": len(w.sent(SHARMA)) == w.before, "broker told": told(w, "opted_out"), "the load goes on": bool(w.sent(PATIL))}),
+    Scenario("“ok” to a price they had not seen", UNPRICED, p_unseen_price,
+             lambda w: {"the price waited for their reply": not w.shown, "no booking on that ok": not book_cards(w) and not w.trip()}),
 ]

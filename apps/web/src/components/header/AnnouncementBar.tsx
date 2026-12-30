@@ -2,7 +2,7 @@ import React from "react";
 
 /**
  * Top Announcement Bar
- * Displays live corridor status and harness deployment updates.
+ * One line of news.
  */
 export const AnnouncementBar: React.FC = () => {
   return (
@@ -17,16 +17,16 @@ export const AnnouncementBar: React.FC = () => {
             className="inline-block shrink-0 bg-emerald-500 hr-anim-blink"
             style={{ width: "6px", height: "6px" }}
           />
-          Live
+          New
         </span>
         <span className="hidden sm:inline">
-          HappyFright deploys Autonomous Operations Harness for Indian freight brokers across NH-48 &amp; NH-44
+          HappyFreight is looking for its first brokers in India
         </span>
         <span className="sm:hidden">
-          HappyFright Freight Harness Live on NH-48 &amp; NH-44
+          Looking for our first brokers
         </span>
         <span className="hidden shrink-0 items-center gap-1.5 md:inline-flex">
-          Read architecture<span aria-hidden="true">→</span>
+          See how it works<span aria-hidden="true">→</span>
         </span>
       </a>
     </div>

@@ -1,0 +1,25 @@
+# The only part that can be reached from the internet. It gets and renews the https certificate by itself.
+# There is no access log on purpose: addresses can hold Meta's verify token.
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	@service path /api/* /webhooks/whatsapp
+	handle @service {
+		request_body {
+			max_size 4MB
+		}
+		reverse_proxy api:8010 {
+			lb_try_duration 30s # a restart makes people wait for a moment, and loses no WhatsApp message
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000 {
+			lb_try_duration 30s
+		}
+	}
+}

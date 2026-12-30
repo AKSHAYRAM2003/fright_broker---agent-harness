@@ -16,6 +16,7 @@ import httpx
 from ..memory.store import normalize_phone
 from ..model.base import Media
 from .base import ChannelError, DownloadError, MaybeSent
+from .templates import LANGUAGE
 
 VERSION = "v26.0"  # released July 2026; check https://developers.facebook.com/docs/graph-api/changelog/versions once a year
 MAX_BYTES, MAX_TEXT = 16 * 1024 * 1024, 4096
@@ -25,6 +26,7 @@ ORDER = ["sending", "unknown", "sent", "delivered", "read"]
 _WHY = {190: "WhatsApp did not accept the access token; it may have expired.", 131026: "This number cannot receive WhatsApp messages from us.",
         131030: "This number is not on the test list in your Meta app.", 131042: "There is a payment problem on the WhatsApp Business account.",
         131047: "They have not written in the last 24 hours, so WhatsApp only allows an approved template.",
+        **dict.fromkeys((132001, 132007, 132015, 132016), "The message template is missing, not approved yet, or switched off at Meta."),
         131049: "WhatsApp chose not to deliver it, to limit business messages to this person.",
         **dict.fromkeys((4, 80007, 130429, 131048, 131056), "WhatsApp's sending limit was reached.")}
 
@@ -44,21 +46,28 @@ def signed(raw: bytes, header: Optional[str], secrets: str) -> bool:
 class WhatsApp:
     reply_window = timedelta(hours=24)
 
-    def __init__(self, token: str, number_id: str, allowed: Iterable[str], transport: Optional[httpx.BaseTransport] = None):
-        self.number_id, self.allowed = number_id, set(allowed)
+    def __init__(self, token: str, number_id: str, allowed: Optional[Iterable[str]], transport: Optional[httpx.BaseTransport] = None, business: str = "", templates: bool = False):
+        """`allowed` None means everybody. `templates` says that Meta has approved the ones in templates.py; without them only open chats can be answered."""
+        self.number_id, self.allowed, self.business, self.templates = number_id, None if allowed is None else set(allowed), business, templates
         # Redirects are never followed: that could carry the token to another site.
         self.http = httpx.Client(headers={"Authorization": f"Bearer {token}"}, timeout=30, follow_redirects=False, transport=transport)
         self.base = f"https://graph.facebook.com/{VERSION}"
 
     def send(self, phone: str, text: str, key: str) -> str:
-        if phone not in self.allowed:
-            raise ChannelError("This number is not on your test list (WHATSAPP_ALLOWED_NUMBERS).")
         if len(text) > MAX_TEXT:
             raise ChannelError("The message is too long for WhatsApp.")
+        return self._post(phone, key, {"type": "text", "text": {"body": text, "preview_url": False}})
+
+    def send_template(self, phone: str, name: str, params: list[str], key: str) -> str:
+        return self._post(phone, key, {"type": "template", "template": {"name": name, "language": {"code": LANGUAGE}, "components": [
+            {"type": "body", "parameters": [{"type": "text", "text": p} for p in params]}]}})
+
+    def _post(self, phone: str, key: str, content: dict) -> str:
+        if self.allowed is not None and phone not in self.allowed:
+            raise ChannelError("This number is not on your test list (WHATSAPP_ALLOWED_NUMBERS).")
         try:
             r = self.http.post(f"{self.base}/{self.number_id}/messages", json={
-                "messaging_product": "whatsapp", "recipient_type": "individual", "to": phone.lstrip("+"), "type": "text",
-                "text": {"body": text, "preview_url": False}, "biz_opaque_callback_data": key})  # Meta repeats this in delivery reports
+                "messaging_product": "whatsapp", "recipient_type": "individual", "to": phone.lstrip("+"), **content, "biz_opaque_callback_data": key})  # Meta repeats this in delivery reports
         except (httpx.ConnectError, httpx.ConnectTimeout) as e:
             raise ChannelError("WhatsApp could not be reached.") from e
         except httpx.HTTPError as e:
@@ -136,6 +145,14 @@ def read(payload: dict, number_id: str) -> tuple[list[Incoming], list[dict]]:
                 sender = m.get("from")
                 messages.append(Incoming(m["id"], "+" + sender if sender else None, names.get(sender), *_content(m), (m.get("context") or {}).get("id")))
     return messages, reports
+
+
+def by_number(payload: dict) -> dict[str, dict]:
+    """One delivery can hold messages for several businesses. Each gets only its own part."""
+    parts: dict[str, list] = {}
+    for change in (c for e in payload.get("entry", []) for c in e.get("changes", []) if c.get("field") == "messages"):
+        parts.setdefault(change["value"]["metadata"]["phone_number_id"], []).append(change)
+    return {number: {"entry": [{"changes": changes}]} for number, changes in parts.items()}
 
 
 def from_env(env: Mapping[str, str]) -> WhatsApp:

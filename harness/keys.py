@@ -37,7 +37,10 @@ def check(p, key: str) -> str:
         return "not set up"
     try:
         with urlopen(Request(p.account_url, headers={"Authorization": f"Bearer {key}"}), timeout=20) as r:
-            left = (json.load(r).get("data") or {}).get("limit_remaining")
+            data = json.load(r).get("data")
+            if isinstance(data, list):  # a list of models: it says nothing about spending
+                return "key works"
+            left = (data or {}).get("limit_remaining")
             return "key works" + (f", ${left:.2f} left on its limit" if isinstance(left, (int, float)) else ", no spending limit on this key")
     except HTTPError as e:
         return "key was refused" if e.code in (401, 403) else f"could not check (error {e.code})"

@@ -1,0 +1,78 @@
+# HappyFreight on one server. See docs/RUNBOOK.md.
+#   docker compose -f deploy/compose.yml --env-file deploy/.env up -d --build
+name: happyfreight
+
+x-safe: &safe
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "5"}}
+
+services:
+  proxy:
+    <<: *safe
+    image: caddy:2-alpine
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in deploy/.env}
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data", "caddy:/config"]
+    depends_on:
+      api: {condition: service_healthy}
+      web: {condition: service_started}
+    mem_limit: 128m
+
+  api:
+    <<: *safe
+    build: {context: .., dockerfile: deploy/api.Dockerfile}
+    env_file: [.env]
+    environment:
+      SITE_URL: https://${DOMAIN}
+    command: ["python", "-m", "harness.api", "--host", "0.0.0.0", "--data", "/app/data", "${MODE:---live}"]
+    volumes: ["data:/app/data"]
+    tmpfs: ["/tmp"]
+    stop_grace_period: 30s
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8010/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 2s
+
+  web:
+    <<: *safe
+    build:
+      context: ../apps/web
+      dockerfile: ../../deploy/web.Dockerfile
+      args: {NEXT_PUBLIC_SITE_URL: "https://${DOMAIN}"}
+    tmpfs: ["/tmp", "/app/.next/cache:uid=1000,gid=1000"]
+    mem_limit: 384m
+
+  # Copies every change to storage in another place within seconds. Starts only with: --profile offsite
+  copies:
+    <<: *safe
+    image: litestream/litestream:0.5
+    profiles: [offsite]
+    user: "10001:10001"
+    # It pauses for some seconds every 12 hours. While it runs it holds a lock, and only without that lock can the app
+    # wipe the last traces of a person who was deleted.
+    entrypoint: ["sh", "-c", "timeout 12h litestream replicate; sleep 10"]
+    environment:
+      LITESTREAM_ACCESS_KEY_ID: ${COPIES_KEY_ID:-}
+      LITESTREAM_SECRET_ACCESS_KEY: ${COPIES_SECRET:-}
+      COPIES_BUCKET: ${COPIES_BUCKET:-}
+      COPIES_ENDPOINT: ${COPIES_ENDPOINT:-}
+      COPIES_REGION: ${COPIES_REGION:-}
+    volumes: ["data:/app/data", "./litestream.yml:/etc/litestream.yml:ro"]
+    tmpfs: ["/tmp"]
+    depends_on:
+      api: {condition: service_healthy}
+    mem_limit: 256m
+
+volumes:
+  data:
+  certificates:
+  caddy:
