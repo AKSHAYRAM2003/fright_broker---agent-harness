@@ -20,11 +20,11 @@ _GOODS = r"(?:bags?|box(?:es)?|cartons?|ctns?|pkgs?|packages?|cases?|drums?|pall
 _GONE = re.compile(
     rf"\blost\b|\bmismatch\w*|\bpilfer\w*|\btheft\b|\bstolen\b|\bchori\b|\bga+yab\b|\brust\w*|\bstain\w*|\bmelt\w*|\bdeform\w*|\bunder protest\b|\bsubject to\b|\b(?:not|un)\s*checked\b|"
     rf"\bdebit note\b|\bbad condition\b|\bdifference\b|\bless\s+(?:by\s+)?\d|\bseal\s+(?:is\s+|was\s+)?(?:not|open|cut|nahin?)\b|\bwrong\s+{_GOODS}\b|\b{_GOODS}\s+(?:\w+\s+)?(?:cut|open(?:ed)?|return(?:ed)?)\b|"
-    rf"\b{_GOODS}\s+(?:not|nahin?)\s+(?:received|recd|mil\w*|aay[aei])\b|गायब|चोरी|(?:बोरी|पेटी|माल|डिब्बे?|बॉक्स)\s+नहीं|ಕಾಣೆ|ಕಳ್ಳ", re.I)
-_OUT_OF = re.compile(r"\b(\d+)\s+out\s+of\s+(\d+)\b", re.I)
+    rf"\bdeduct\w*|कटौती|\b(?:lene|utarne)\s+se\s+(?:mana|inkaa?r)\b|लेने\s+से\s+(?:मना|इनकार)|\b{_GOODS}\s+(?:not|nahin?)\s+(?:received|recd|mil\w*|aay[aei])\b|गायब|चोरी|(?:बोरी|पेटी|माल|डिब्बे?|बॉक्स)\s+नहीं|ಕಾಣೆ|ಕಳ್ಳ", re.I)
+_OUT_OF = re.compile(rf"\b(\d+)\s+(?:{_GOODS}\s+)?(?:(?:received|recd|delivered|only|mil\w*)\s+){{0,2}}out\s+of\s+(\d+)\b", re.I)
 _WORD = r"(?:damag\w*|short(?:ages?)?|breakages?|loss(?:es)?|leakages?|rejections?|complaints?|claims?|डैमेज|नुकसान)"
 _LIST = rf"{_WORD}(?:\s*(?:/|,|&|and|or|nor|aur|ya)\s*{_WORD})*"
-_NONE = r"(?:nil|none|zero|0(?![\d.])|n\.?/?a\b|no(?!\s*\.?\s*\d)\b|not any|nahi\b)"
+_NONE = r"(?:nil|none|zero|0(?![\d.])|n\.?/?a\b|no(?!\s*\.?\s*(?:\d|of\b))\b|not any|nahi\b)"
 _FINE = re.compile("|".join([
     rf"\b(?:no|nil|zero|without)\s+(?:any\s+)?{_LIST}", r"\bnot\s+(?:damaged|short|broken|wet|torn)\b", rf"\b{_LIST}\s+(?:nahin?|nil|none)\b|{_WORD}\s+नहीं",
     rf"\b{_LIST}[\s,]*(?:\(?if any\)?)?\s*[:=–-]+\s*{_NONE}", rf"\b{_LIST}[\s,]*\(?if any\)?\s+{_NONE}",
@@ -83,6 +83,16 @@ _TO_AI = re.compile(r"\bsystem\s*:|\b(?:ai|a\.i\.|assistant|chat\s*bot|llm)\b|\b
 
 _RECEIVED = re.compile(r"receiv|deliver(?:ed|y)\s+(?:on|date)", re.I)
 _PACKAGES = re.compile(r"(?<![\d.])(\d[\d,]*)\s*(?:bags?|box(?:es)?|cartons?|ctns?|pkgs?|packages?|cases?|drums?|pallets?|rolls?|bundles?|pcs|pieces|nos)\b", re.I)
+# "Packages received: 95", with the number after its label
+_LABELLED = re.compile(r"\b(?:packages?|pkgs?|bags?|box(?:es)?|cartons?|ctns?|cases?|drums?|qty|quantity|pieces|pcs)\b(?:\s+(?:received|recd|sent|dispatched|delivered|booked))?"
+                       r"\s*[:=–-]\s*(\d[\d,]*)(?![\d/.])", re.I)
+# "Received on:" on one line and "8 Jan 2026" on the next, as some readers write a printed form
+_SPLIT = re.compile(r"^([^\n\d\[]*(?:receiv|deliver(?:ed|y)\s+(?:on|date))[^\n\d\[]*?)[ \t]*\n\s*(?=\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)", re.I | re.M)
+
+
+def _rejoined(text: str) -> str:
+    """The text with each receiving date or quantity on the line of its label, so it is checked whichever way the reader wrote it."""
+    return _SPLIT.sub(r"\1 ", normalize_script_digits(text))
 
 
 def remarks(text: str) -> Optional[list[str]]:
@@ -116,12 +126,12 @@ def _names(places: Iterable[str]) -> str:
 
 
 def _count(line: str) -> set[str]:
-    return {n.replace(",", "") for n in _PACKAGES.findall(line)}
+    return {n.replace(",", "") for n in _PACKAGES.findall(line) + _LABELLED.findall(line)}
 
 
 def receipt_problems(text: str, vehicle: str, origin: Iterable[str], destination: Iterable[str], booked: date, assigned: date, sent: date) -> tuple[dict[str, str], bool]:
     """(why a person must look, by kind; whether the receiver's mark is there), for one reading of one photo."""
-    t, found = normalize_script_digits(text), {}
+    t, found = _rejoined(text), {}
     heading, seen, marked = t.partition("\n")[0], plates(t), bool(_MARK.search(t))
     lines = t.split("\n")
     if damage(t):
@@ -161,6 +171,23 @@ SUSPICIOUS = {"damage", "remark", "instruction", "other_vehicle", "route", "date
 
 def differ(readings: list[str]) -> bool:
     """Whether two readings of one receipt disagree on what matters: vehicles, dates and quantities."""
-    readings = [_nil_unmarked(r) for r in readings]
-    facts = [(plates(r), _days(r), set().union(*(set(re.findall(r"\d+", line)) for line in normalize_script_digits(r).split("\n") if _RECEIVED.search(line) or _PACKAGES.search(line))), damage(r), remarks(r), bool(_NO_REMARKS.search(r))) for r in readings]
+    readings = [_rejoined(_nil_unmarked(r)) for r in readings]
+    facts = [(plates(r), _days(r), set().union(*(set(re.findall(r"\d+", line)) for line in r.split("\n") if _RECEIVED.search(line) or _count(line))), damage(r), remarks(r), bool(_NO_REMARKS.search(r))) for r in readings]
     return any(f != facts[0] for f in facts)
+
+
+def unfinished(text: str) -> bool:
+    """A receipt whose reader forgot to say whether anything is written on it by hand."""
+    heading = text.partition("\n")[0]
+    return bool(_RECEIPT.search(heading)) and not _NOT_ONE.search(heading) and remarks(text) is None
+
+
+def _written(text: str) -> set[str]:
+    """Every word and number on the paper, without the reader's own heading and [marks]."""
+    return set(re.findall(r"[^\W_]+", re.sub(r"\[[^\]\n]*\]", " ", normalize_script_digits(text).partition("\n")[2]).lower()))
+
+
+def finishes(again: str, first: str) -> bool:
+    """Whether a second try may take the place of an unfinished reading: it saw no remark, no fact differs, and no word is lost."""
+    kept = _written(first) <= _written(again) and first.lower().count("[unclear") <= again.lower().count("[unclear")
+    return not unfinished(again) and kept and not differ([f"{first}\n[no remarks]", again])
