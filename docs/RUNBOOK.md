@@ -55,7 +55,7 @@ To go back, check out the previous version and run the command again.
 
 ## Getting data back
 
-- **The server is gone.** Set up a new one with the same `DATA_KEY` and `COPIES_` settings, but do not start it. Run `sh deploy/restore-copies.sh`, then the start command it prints. Everybody has to sign in again. It refuses to run where data already exists.
+- **The server is gone.** Set up a new one with the same `DATA_KEY` and `COPIES_` settings, but do not start it. Run `sh deploy/restore-copies.sh`, then the start command it prints. Everybody has to sign in again. It refuses to run where data already exists. If it stops half way, for example because a download fails, the app will not start; run the same command again.
 - **Somebody spoiled the data and you want yesterday's.** The daily backups are in the data folder. See `python -m harness.backup --help` inside `api`.
 
 Practise the first one before the first real customer, and again every three months.

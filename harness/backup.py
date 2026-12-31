@@ -165,8 +165,11 @@ def check(made: Path) -> list[str]:
 
 def refuse_unfinished(data: Path):
     """Asked when a program starts: half old and half new data must not be used."""
-    if (Path(data) / UNFINISHED).exists():
-        raise BackupError(f"A restore of {data} was interrupted. Run it again: python -m harness.backup restore {(Path(data) / UNFINISHED).read_text()} --data {data}")
+    mark = Path(data) / UNFINISHED
+    if mark.exists():
+        what = mark.read_text()
+        again = "sh deploy/restore-copies.sh, from the project folder" if what == "copies" else f"python -m harness.backup restore {what} --data {data}"
+        raise BackupError(f"A restore of {data} was interrupted. Run it again: {again}")
 
 
 def restore(data: Path, name: str, to: Optional[Path] = None) -> Restored:
