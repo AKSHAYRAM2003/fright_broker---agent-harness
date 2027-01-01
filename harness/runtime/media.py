@@ -14,6 +14,7 @@ from ..model.gateway import AUDIO_FORMATS
 from ..policy import approvals
 from ..sensors.evidence import for_model
 from ..sensors.numbers import redact_phones
+from ..sensors.proof import finishes, unfinished
 from ..tools.freight import NAMES
 
 MIME = {"image": {"image/jpeg", "image/png", "image/webp"}, "voice": set(AUDIO_FORMATS)}
@@ -69,13 +70,30 @@ def _read(h, item: dict):
         if stops.ai_stopped(s, h.limits):
             return
         r = h.model.read(media, len(readings))
-        readings.append(r.text.strip())
-        with s.tx():  # saved one by one, so a crash or outage never pays for the same reading twice
+        with s.tx():
             s.model_used(item["load_id"], item["kind"], r)
+        text = r.text.strip()
+        if item["kind"] == "image" and unfinished(text) and not stops.ai_stopped(s, h.limits):
+            text = _asked_again(h, item, media, len(readings), text)
+        readings.append(text)
+        with s.tx():  # saved one by one, so a crash or outage never pays for the same reading twice
             s.update("media", "message_id", item["message_id"], readings=readings)
         if readings[-1].strip(" .").upper() == "UNREADABLE":
             return _finish(h, item, readings, "nothing readable in it")
     _finish(h, item, readings)
+
+
+def _asked_again(h, item: dict, media: Media, attempt: int, first: str) -> str:
+    """The same reader once more. The first reading stays unless the new one completes it and changes nothing else."""
+    try:
+        again = h.model.read(media, attempt)
+    except ModelError as e:
+        used, text = e.wasted, first
+    else:
+        used, text = [again], again.text.strip()
+    with h.store.tx():
+        h.store.model_used(item["load_id"], item["kind"], *used)
+    return text if finishes(text, first) else first
 
 
 def _failed(h, item: dict, reason: str):
