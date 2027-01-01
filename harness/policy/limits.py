@@ -7,8 +7,8 @@ IST = timezone(timedelta(hours=5, minutes=30))
 @dataclass(frozen=True)
 class Limits:
     steps_per_wake: int = 12
-    tokens_per_load: int = 200_000
-    tokens_per_day: int = 2_000_000  # for one broker, midnight to midnight in India. Counts for free models too
+    tokens_per_load: int = 600_000  # a normal load uses up to about 258,000, mostly the same history read again
+    tokens_per_day: int = 10_000_000  # about 50 normal loads. For one broker, midnight to midnight in India. Counts for free models too
     dollars_per_day: float = 5.0  # as reported by the provider
     context_tokens: int = 16_000  # history sent to the model per call; older turns become a short record
     unanswered_messages: int = 2  # follow-ups in a row to one person without a reply

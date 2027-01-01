@@ -98,12 +98,12 @@ Events due together are handled in one turn. A repeated WhatsApp delivery with t
 |---|---|---|
 | Model calls per wake-up | 12 | load held, broker told |
 | History sent per call | about 16,000 tokens | older turns become a short record (section 10) |
-| Tokens per load, including photo and voice reading | 200,000 | load held, broker told. Checked before each call, so the last call may go over |
+| Tokens per load, including photo and voice reading | 600,000 | load held, broker told. Checked before each call, so the last call may go over. Letting it continue adds up to 300,000. A normal load uses up to about 258,000 |
 | Messages in a row without a reply | 2 | refused, broker told |
 | Transporters per load | 8 | refused |
 | Reminders waiting | 5 | refused |
 | Wait for other prices before a booking | 30 minutes | see below |
-| AI use per broker per day (midnight to midnight, Indian time), all loads and readers together | 2,000,000 tokens or $5 | no AI until the next day; loads wait, broker told once |
+| AI use per broker per day (midnight to midnight, Indian time), all loads and readers together | 10,000,000 tokens (about 50 normal loads) or $5 | no AI until the next day; loads wait, broker told once |
 
 Defaults are in `harness/policy/limits.py`.
 

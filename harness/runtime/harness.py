@@ -111,13 +111,13 @@ class Harness:
             self.store.event(load_id, "broker_message", text=text)
             self.store.wake(load_id, "broker_message", {"text": redact_phones(text)})
 
-    def resume_load(self, load_id: str, extra_tokens: int = 100_000):
-        """The broker lets a held load continue."""
+    def resume_load(self, load_id: str):
+        """The broker lets a held load continue, with half a load's AI budget more if it had run out."""
         with self.store.tx():
             load = self.store.load(load_id)
             if load["status"] in (LoadStatus.CANCELLED.value, LoadStatus.CLOSED.value):
                 raise ValueError(f"{load_id} was {load['status'].lower()}.")
-            self.store.update("loads", "id", load_id, held=None, retry_at=None, token_budget=max(self.budget(load), load["tokens_used"] + extra_tokens))
+            self.store.update("loads", "id", load_id, held=None, retry_at=None, token_budget=max(self.budget(load), load["tokens_used"] + self.limits.tokens_per_load // 2))
             self.store.db.execute("UPDATE alerts SET status='resolved' WHERE load_id=? AND kind IN ('held','model')", (load_id,))
             self.store.event(load_id, "load_resumed")
 
